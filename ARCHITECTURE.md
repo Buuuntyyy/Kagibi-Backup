@@ -1,0 +1,116 @@
+# Backup grand public — Architecture & roadmap (nom de travail)
+
+Objectif : un logiciel de sauvegarde **simple, fluide, hors ligne ou en ligne**, pour Windows et macOS,
+destiné d'abord à un cercle restreint de particuliers.
+
+## Décisions prises
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Moteur de sauvegarde | **Kopia** (binaire embarqué, licence Apache 2.0) | Déduplication, compression, chiffrement, snapshots, restauration déjà éprouvés. On ne réécrit pas ce qui peut faire perdre des données. |
+| Application | **Tauri 2** (cœur Rust + interface React/TypeScript) | Installeur léger, faible RAM, accès natif à l'OS, un seul code pour Windows et Mac. |
+| Sauvegarde en ligne | **Compte de l'utilisateur** (B2, S3, SFTP, puis Drive/OneDrive/Dropbox via rclone) | Pas de serveur ni de facturation à gérer en v1. Données chiffrées côté client. |
+| « Clone du disque » v1 | **Miroir fichier par fichier** | Lisible sans le logiciel, portable. Le clone bootable est repoussé (voir « Plus tard »). |
+
+## Les trois modes
+
+1. **Sélection manuelle** : l'utilisateur coche ses dossiers. Moteur : Kopia.
+2. **Sélection intelligente** : l'application analyse le disque et propose ce qui vaut la peine d'être sauvegardé. Moteur : Kopia.
+3. **Miroir du disque** : copie complète des fichiers utilisateur vers un autre disque. Moteur : module Rust dédié, **pas** Kopia (le résultat doit rester lisible sans l'application).
+
+## Découpage
+
+```
+backup_project/
+├─ app/                     Application Tauri
+│  ├─ src/                  Interface (React + TypeScript)
+│  └─ src-tauri/
+│     ├─ src/
+│     │  ├─ engine/         Pilotage de Kopia (processus externe, sortie --json)
+│     │  ├─ smart/          Sélection intelligente (analyse + règles)
+│     │  ├─ mirror/         Miroir de disque
+│     │  ├─ destinations/   Disque local, NAS, cloud
+│     │  ├─ scheduler/      Planification
+│     │  ├─ secrets/        Mots de passe via trousseau de l'OS
+│     │  └─ health/         Vérifications et alertes
+│     └─ binaries/          Kopia par plateforme (sidecar)
+└─ ARCHITECTURE.md
+```
+
+### Sauvegarde protégée et fichiers lisibles (décision)
+Une sauvegarde Kopia n'est **pas** lisible dans l'Explorateur (blocs dédupliqués, compressés, chiffrés) : sur un autre PC, il faut l'application ou Kopia (gratuit, open source). Pas de mode « sans mot de passe » : Kopia refuse un mot de passe vide et un dépôt non chiffré (vérifié sur 0.23.1), et une clé commune à tous donnerait une fausse impression de protection. À la place, deux familles :
+- **Sauvegarde protégée** (Kopia) : versions, mot de passe obligatoire.
+- **Fichiers ordinaires** :
+  - **Exporter une version** (fait) : extrait une version de la sauvegarde protégée dans un *nouveau* sous-dossier (jamais écrasé, supprimé si l'export échoue), lisible sans logiciel ni mot de passe. Module `export.rs`.
+  - **Copie simple planifiée** (fait, voir « mirror ») : copie continue de l'état actuel, sans versions. Ne protège pas d'un fichier écrasé ou chiffré par un rançongiciel.
+- **Onglet « Récupérer mes fichiers »** (fait) : deux sources, « un de mes plans » (mot de passe déjà dans le trousseau) ou « un disque de sauvegarde » (sur un nouveau PC : dossier + mot de passe, toutes les versions avec l'ordinateur d'origine). Aucun plan créé, mot de passe de disque gardé en mémoire le temps de l'écran seulement. Testé en simulant un autre ordinateur (nom d'hôte forcé), pas encore sur une vraie seconde machine. Premier essai : le parcours n'était qu'un petit lien en bas de page et n'a pas été trouvé, d'où l'onglet.
+- **Historique « Mes exports »** (fait, `exports.json`) : chaque export réussi (depuis un plan ou un disque) est enregistré avec le dossier créé, la version d'origine, le nombre de fichiers et la taille réels. On peut ouvrir le dossier ou retirer la ligne ; jamais de suppression de fichiers. Un dossier déplacé est signalé.
+- Pas encore : restaurer à l'emplacement d'origine, ou choisir des fichiers précis dans une version (aujourd'hui on exporte toute la version).
+
+### Mots de passe : un seul endroit
+Le mot de passe d'un plan n'existe que dans le trousseau de l'OS, sous notre contrôle. Kopia, lui, enregistre par défaut le mot de passe dans le Gestionnaire d'identifiants (constaté lors de tests) : toutes les commandes `repository create|connect` passent donc `--no-persist-credentials`, et un test le garantit. Le mot de passe est fourni à Kopia à chaque appel par variable d'environnement.
+
+### engine : piloter Kopia
+- Kopia est lancé comme **processus enfant** avec `--json` et un `--config-file` propre à l'application (jamais la config Kopia de l'utilisateur).
+- Un dépôt (repository) Kopia par destination.
+- Opérations utilisées : `repository create/connect`, `snapshot create/list/verify`, `ls`, `restore`, `policy set` (exclusions, rétention).
+- Plus tard, on peut passer à `kopia server` (API REST) si le pilotage par CLI devient limitant.
+
+### smart : sélection intelligente
+Principe : **proposer, jamais imposer**. L'utilisateur voit des catégories avec la taille estimée et décoche ce qu'il veut.
+
+- **Inclus par défaut** : Documents, Bureau, Images, Vidéos personnelles, Musique, Téléchargements (optionnel), courriers locaux, profils de navigateur (favoris), notes, dossiers de projets.
+- **Exclus d'office** : système, programmes installés, caches, fichiers temporaires, corbeille, `node_modules`, `.cache`, dossiers de build, fichiers de synchronisation cloud déjà sauvegardés ailleurs.
+- **Signaux** : emplacement connu, type de fichier créé par l'utilisateur, date de modification récente, non reproductible (un document ne se retélécharge pas, un exécutable oui).
+- Analyse en parallèle (liste de fichiers sans lire leur contenu), avec estimation de taille et de durée affichée avant de lancer.
+
+### mirror : copie simple (fait, `mirror.rs`)
+Plan de type `simple` : pas de Kopia, pas de mot de passe, pas de trousseau. Même planification, mêmes statuts et même alerte que les plans protégés.
+- Destination : un dossier par source (`Documents/`, `Photos/`…) + `_copie-simple/` (marque d'appartenance au plan, corbeille).
+- Incrémental : taille + date de modification (tolérance 2 s pour FAT), date conservée. Copie sous nom temporaire puis renommage : un disque débranché en plein milieu ne laisse jamais un fichier tronqué.
+- **Jamais de suppression directe** : ce qui disparaît de la source est déplacé dans `_copie-simple/supprimés/<date>/`, purgé après 30 jours.
+- Garde-fous : refus d'un dossier de destination déjà rempli, d'une destination qui n'est pas celle du plan (disque remplacé), d'une source illisible ou vidée alors que la copie contient des fichiers. Jamais de corbeille sous un dossier source qu'on n'a pas pu lire entièrement. Destination absente = échec, jamais de création.
+- Ignorés sans faire échouer le plan : fichiers ouverts ailleurs (réessayés au passage suivant), fichiers OneDrive « en ligne seulement » (jamais téléchargés), raccourcis/liens. Disque plein : arrêt immédiat.
+- Limite assumée : un fichier modifié est **remplacé** (seuls les fichiers supprimés sont gardés), donc un fichier chiffré par un rançongiciel finit dans la copie. D'où l'avertissement dans l'interface et le conseil de la doubler d'une sauvegarde protégée.
+- Estimation de la taille de la première copie affichée à la création. Pas encore : vérification de l'espace libre, barre de progression, chemins très longs non testés.
+
+### destinations
+- **Hors ligne** : disque externe, clé USB, NAS (chemin ou partage réseau). Détection de branchement du disque.
+- **En ligne** : Backblaze B2 / S3 / SFTP en premier ; Google Drive, OneDrive, Dropbox via rclone ensuite.
+- Le point le plus difficile côté expérience : connecter un compte cloud sans que l'utilisateur voie un seul mot technique.
+
+### secrets
+- Mot de passe du dépôt stocké dans le trousseau de l'OS (Gestionnaire d'identifiants Windows, Trousseau macOS).
+- **Clé de récupération** à imprimer ou enregistrer à la création. Mot de passe perdu = données perdues : l'interface doit le dire clairement.
+
+### scheduler et health
+- Une sauvegarde doit s'exécuter application fermée : tâche planifiée Windows / launchd sur Mac, en plus d'une icône dans la barre système.
+- Alerte si aucune sauvegarde réussie depuis N jours (le point faible de la plupart des outils). **Fait**, à deux niveaux :
+  - Dans la fenêtre : bannière rouge (2 jours pour un plan quotidien, 9 pour un hebdomadaire).
+  - **Hors de la fenêtre** (`alerts.rs`, `notify.rs`) : notification du système. Deux déclencheurs : la fin de chaque exécution planifiée (échec signalé tout de suite), et une tâche de surveillance commune (`BackupApp\Watchdog` : `app --check-alerts` 3 min après l'ouverture de session + chaque jour à 11 h) pour les cas où plus rien ne s'exécute (tâche supprimée, PC éteint depuis des jours, disque jamais rebranché). Une alerte par plan (la plus grave : retard > échec > planification disparue), jamais répétée avant 20 h, regroupée en une seule notification au-delà de 3, rappelée dès qu'un problème résolu revient. Réglage on/off et bouton d'essai dans l'interface. La surveillance est réinstallée à chaque lancement de l'application et retirée quand le dernier plan disparaît.
+  - Limites : sous Windows la notification est émise sous l'identité « Windows PowerShell » (pas d'installeur qui enregistre l'application) ; cliquer dessus n'ouvre pas l'application ; macOS (`osascript`, launchd) non testé.
+- Vérification automatique périodique : restauration d'un échantillon de fichiers dans un dossier temporaire et comparaison.
+
+## Points techniques à ne pas sous-estimer
+- **Fichiers verrouillés** (Outlook, bases de données) sous Windows : prévoir le service VSS. À vérifier si Kopia le gère directement avant de l'implémenter nous-mêmes.
+- **macOS** : autorisation « Accès complet au disque », signature et notarisation (compte Apple Developer payant).
+- **Windows** : signature de code, sinon l'avertissement SmartScreen effraie les utilisateurs.
+- **Chemins très longs**, noms de fichiers non conformes, liens symboliques, fichiers cloud « à la demande » (OneDrive) qui ne doivent pas être téléchargés tous d'un coup.
+- Un **Mac physique** est nécessaire pour tester sérieusement l'expérience macOS (la CI peut compiler, pas valider l'usage).
+
+## Roadmap
+
+| Phase | Contenu | Critère de réussite |
+|---|---|---|
+| 0. Prototype | Tauri + Kopia sidecar : créer un dépôt, sauvegarder un dossier, lister, restaurer | Cycle complet sauvegarde → restauration prouvé sur Windows |
+| 1. MVP | Sélection manuelle → disque externe, planification, parcours des versions, restauration, alerte de sauvegarde manquante | Un proche l'utilise sans aide |
+| 2. Sélection intelligente | Analyse du disque, catégories, estimation | Proposition pertinente sans réglage manuel |
+| 3. En ligne | B2 / S3 / SFTP, puis rclone (Drive, OneDrive, Dropbox) | Sauvegarde cloud sans terme technique |
+| 4. Miroir | Aperçu, copie incrémentale, dossier `_supprimés` | Disque cible lisible sans l'application |
+| 5. macOS | Build, permissions, notarisation, tests réels | Parité avec Windows |
+| 6. Cercle restreint | Installeur signé, mises à jour automatiques, retours utilisateurs | 5 à 10 personnes en usage réel |
+
+## Plus tard
+- Sauvegarde système permettant de redémarrer la machine (image de disque, VSS, snapshots APFS, média de secours).
+- Offre hébergée (compte, stockage, facturation).
+- Chiffrement de bout en bout avec partage entre appareils.

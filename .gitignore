@@ -1,0 +1,10 @@
+# Binaire Kopia téléchargé pour le développement (voir README.md) : 67 Mo, non versionné.
+/tools/
+
+# Fichiers propres au système ou à l'éditeur
+.DS_Store
+Thumbs.db
+*.local
+
+# Les dossiers de compilation et de dépendances sont ignorés dans app/.gitignore
+# et app/src-tauri/.gitignore (node_modules, dist, target, gen/schemas).

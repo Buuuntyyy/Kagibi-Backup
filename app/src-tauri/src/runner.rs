@@ -1,0 +1,229 @@
+//! Exécution d'un plan de sauvegarde, avec ou sans fenêtre.
+//!
+//! La même fonction sert au bouton « Sauvegarder maintenant » et à la tâche planifiée
+//! (`app --run-job <id>`). Le résultat est toujours enregistré : c'est lui que l'interface
+//! affiche et que l'alerte de sauvegarde manquante utilise.
+
+use crate::engine::Kopia;
+use crate::mirror;
+use crate::secrets;
+use crate::store::{now_secs, path_is_inside, Job, JobKind, RunStatus, Schedule, Store};
+use std::path::Path;
+use std::time::SystemTime;
+
+/// Contrôles d'un nouveau plan, avant toute écriture.
+pub fn validate_new_job(
+    name: &str,
+    repo_dir: &str,
+    sources: &[String],
+    password: &str,
+    schedule: &Schedule,
+    kind: JobKind,
+) -> Result<(), String> {
+    if name.trim().is_empty() || name.chars().count() > 80 {
+        return Err("Donne un nom au plan (80 caractères maximum).".to_string());
+    }
+    if sources.is_empty() {
+        return Err("Choisis au moins un dossier à sauvegarder.".to_string());
+    }
+    for (i, s) in sources.iter().enumerate() {
+        if !Path::new(s).is_dir() {
+            return Err(format!("Dossier introuvable : {s}"));
+        }
+        if sources[..i].iter().any(|o| path_is_inside(s, o) || path_is_inside(o, s)) {
+            return Err(format!("« {s} » est déjà couvert par un autre dossier choisi."));
+        }
+    }
+    if repo_dir.trim().is_empty() {
+        return Err("Choisis où enregistrer la sauvegarde.".to_string());
+    }
+    if let Some(s) = sources.iter().find(|s| path_is_inside(repo_dir, s)) {
+        return Err(format!(
+            "La destination ne peut pas être à l'intérieur d'un dossier sauvegardé (« {s} »). \
+             Choisis un autre disque ou un dossier ailleurs."
+        ));
+    }
+    // L'inverse aussi : un dossier sauvegardé placé dans la destination se retrouverait
+    // écrasé ou déplacé par la copie elle-même.
+    if let Some(s) = sources.iter().find(|s| path_is_inside(s, repo_dir)) {
+        return Err(format!(
+            "Le dossier « {s} » se trouve dans la destination. Choisis une destination \
+             séparée des dossiers sauvegardés."
+        ));
+    }
+    if kind == JobKind::Protected && password.chars().count() < 8 {
+        return Err("Le mot de passe doit faire au moins 8 caractères.".to_string());
+    }
+    schedule.validate()
+}
+
+fn execute(store: &Store, kopia_bin: &Path, job: &Job, password: &str) -> Result<String, String> {
+    match job.kind {
+        JobKind::Protected => execute_protected(store, kopia_bin, job, password),
+        JobKind::Simple => execute_simple(job),
+    }
+}
+
+/// Copie simple : ni Kopia ni mot de passe.
+fn execute_simple(job: &Job) -> Result<String, String> {
+    let dest = Path::new(&job.repo_dir);
+    // Jamais de création : un disque débranché ne doit pas faire écrire dans un dossier
+    // qui n'est pas le bon.
+    if !dest.is_dir() {
+        return Err(format!(
+            "Destination introuvable : {} (disque débranché ?)",
+            job.repo_dir
+        ));
+    }
+    let label = chrono::Local::now().format("%Y-%m-%d %Hh%M").to_string();
+    mirror::run(dest, &job.id, &job.sources, &label, SystemTime::now())?.into_result()
+}
+
+fn execute_protected(
+    store: &Store,
+    kopia_bin: &Path,
+    job: &Job,
+    password: &str,
+) -> Result<String, String> {
+    let repo = Path::new(&job.repo_dir);
+    if !repo.is_dir() {
+        return Err(format!(
+            "Destination introuvable : {} (disque débranché ?)",
+            job.repo_dir
+        ));
+    }
+    let kopia = Kopia::new(kopia_bin, store.kopia_config_for(&job.repo_dir)?);
+    // Jamais de création ici : une exécution planifiée ne doit pas fabriquer un nouveau
+    // dépôt dans un dossier qui n'en est pas un.
+    kopia.ensure_repo(repo, password, false)?;
+
+    let mut done = 0;
+    let mut errors = Vec::new();
+    for source in &job.sources {
+        let path = Path::new(source);
+        if !path.exists() {
+            errors.push(format!("{source} : dossier introuvable"));
+            continue;
+        }
+        match kopia.snapshot_create(path, password) {
+            Ok(()) => done += 1,
+            Err(e) => errors.push(format!("{source} : {e}")),
+        }
+    }
+    if errors.is_empty() {
+        Ok(format!("{done} dossier(s) sauvegardé(s)."))
+    } else {
+        Err(format!(
+            "{done} sur {} sauvegardé(s). {}",
+            job.sources.len(),
+            errors.join(" | ")
+        ))
+    }
+}
+
+/// Enregistre le résultat. La date de dernière réussite n'avance que sur un succès.
+fn record(store: &Store, job: &Job, outcome: Result<String, String>) -> RunStatus {
+    let previous_success = store.load_status(&job.id).and_then(|s| s.last_success);
+    let now = now_secs();
+    let (ok, message) = match outcome {
+        Ok(m) => (true, m),
+        Err(m) => (false, m),
+    };
+    let status = RunStatus {
+        at: now,
+        ok,
+        message,
+        last_success: if ok { Some(now) } else { previous_success },
+    };
+    let _ = store.save_status(&job.id, &status);
+    status
+}
+
+pub fn run_job(store: &Store, kopia_bin: &Path, job: &Job, password: &str) -> RunStatus {
+    record(store, job, execute(store, kopia_bin, job, password))
+}
+
+/// Point d'entrée de `app --run-job <id>` (sans fenêtre). Code de sortie : 0 succès,
+/// 1 échec de la sauvegarde, 2 plan introuvable.
+pub fn run_job_cli(job_id: &str) -> i32 {
+    let store = match Store::default_location() {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("{e}");
+            return 2;
+        }
+    };
+    let job = match store.find_job(job_id) {
+        Ok(j) => j,
+        Err(e) => {
+            eprintln!("{e}");
+            return 2;
+        }
+    };
+    let status = if job.kind == JobKind::Simple {
+        // Pas de Kopia ni de mot de passe pour une copie simple.
+        run_job(&store, Path::new(""), &job, "")
+    } else {
+        match (Kopia::locate(), secrets::get(&job.id)) {
+            (Some(bin), Ok(password)) => run_job(&store, &bin, &job, &password),
+            (None, _) => record(&store, &job, Err("Kopia introuvable.".to_string())),
+            (_, Err(e)) => record(&store, &job, Err(e)),
+        }
+    };
+    // Un échec doit se savoir tout de suite, pas à la prochaine ouverture de la fenêtre.
+    let _ = crate::alerts::check_now(&store);
+    println!("{}", status.message);
+    if status.ok { 0 } else { 1 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn daily() -> Schedule {
+        Schedule::Daily { time: "12:00".into() }
+    }
+
+    #[test]
+    fn validation_rules() {
+        let tmp = std::env::temp_dir();
+        let src = tmp.to_string_lossy().into_owned();
+        let ok = |name: &str, repo: &str, sources: &[String], pw: &str| {
+            validate_new_job(name, repo, sources, pw, &daily(), JobKind::Protected)
+        };
+        let outside = "Z:\\totalement\\ailleurs";
+        assert!(ok("Docs", outside, &[src.clone()], "motdepasse").is_ok());
+        assert!(ok("  ", outside, &[src.clone()], "motdepasse").is_err());
+        assert!(ok("Docs", outside, &[], "motdepasse").is_err());
+        assert!(ok("Docs", outside, &["Z:\\n-existe-pas".into()], "motdepasse").is_err());
+        assert!(ok("Docs", outside, &[src.clone()], "court").is_err());
+        assert!(ok("Docs", "", &[src.clone()], "motdepasse").is_err());
+        // Destination dans le dossier sauvegardé : refusée.
+        let inside = format!("{src}\\sauvegardes");
+        let err = ok("Docs", &inside, &[src.clone()], "motdepasse").unwrap_err();
+        assert!(err.contains("à l'intérieur"), "{err}");
+        // Même dossier choisi deux fois : refusé.
+        assert!(ok("Docs", outside, &[src.clone(), src.clone()], "motdepasse").is_err());
+        assert!(validate_new_job("Docs", outside, &[src.clone()], "motdepasse", &Schedule::Daily { time: "99:99".into() }, JobKind::Protected).is_err());
+
+        // Un dossier sauvegardé ne peut pas se trouver dans la destination.
+        let parent = format!("{src}\\parent");
+        let child = format!("{parent}\\enfant");
+        let _ = std::fs::create_dir_all(&child);
+        assert!(ok("Docs", &parent, &[child.clone()], "motdepasse").is_err());
+        let _ = std::fs::remove_dir_all(&parent);
+    }
+
+    #[test]
+    fn simple_plans_need_no_password() {
+        let src = std::env::temp_dir().to_string_lossy().into_owned();
+        let simple = |pw: &str| {
+            validate_new_job("Copie", "Z:\\ailleurs", &[src.clone()], pw, &daily(), JobKind::Simple)
+        };
+        assert!(simple("").is_ok());
+        assert!(
+            validate_new_job("Copie", "Z:\\ailleurs", &[src.clone()], "", &daily(), JobKind::Protected)
+                .is_err()
+        );
+    }
+}

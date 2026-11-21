@@ -1,0 +1,457 @@
+pub mod alerts;
+pub mod engine;
+pub mod export;
+pub mod mirror;
+pub mod notify;
+pub mod runner;
+pub mod scheduler;
+pub mod secrets;
+pub mod store;
+
+use engine::{Kopia, Snapshot};
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use store::{now_secs, overdue_message, path_is_inside, Job, JobKind, RunStatus, Schedule, Store};
+
+/// Les versions et l'export n'existent que pour les sauvegardes protégées : une copie
+/// simple est déjà faite de fichiers ordinaires, directement dans la destination.
+fn require_protected(job: &Job) -> Result<(), String> {
+    if job.kind == JobKind::Protected {
+        Ok(())
+    } else {
+        Err("Ce plan est une copie simple : ses fichiers sont directement dans le dossier de destination.".to_string())
+    }
+}
+
+/// Défait la préparation faite à la création d'un plan (mot de passe ou marque de copie).
+fn undo_setup(job: &Job) {
+    match job.kind {
+        JobKind::Protected => secrets::delete(&job.id),
+        JobKind::Simple => mirror::remove_marker(Path::new(&job.repo_dir), &job.id),
+    }
+}
+
+/// Les opérations Kopia et système bloquent : on les sort du fil de l'interface.
+async fn blocking<T, F>(f: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, String> + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(|e| format!("Tâche interrompue : {e}"))?
+}
+
+fn kopia_not_found() -> String {
+    "Kopia introuvable (définir KOPIA_PATH ou l'ajouter au PATH)".to_string()
+}
+
+fn kopia_for_dir(store: &Store, repo_dir: &str) -> Result<Kopia, String> {
+    let binary = Kopia::locate().ok_or_else(kopia_not_found)?;
+    Ok(Kopia::new(binary, store.kopia_config_for(repo_dir)?))
+}
+
+fn kopia_for(store: &Store, job: &Job) -> Result<Kopia, String> {
+    kopia_for_dir(store, &job.repo_dir)
+}
+
+/// Plan tel que l'interface le voit : jamais de mot de passe.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JobView {
+    #[serde(flatten)]
+    job: Job,
+    last_run: Option<RunStatus>,
+    /// Message d'alerte si aucune sauvegarde réussie depuis trop longtemps.
+    overdue: Option<String>,
+    /// Faux si la planification a été retirée du système (tâche supprimée à la main).
+    scheduled: bool,
+}
+
+fn view(store: &Store, job: Job, now: u64) -> JobView {
+    let last_run = store.load_status(&job.id);
+    let overdue = overdue_message(&job, last_run.as_ref(), now);
+    let scheduled = scheduler::is_installed(&job.id);
+    JobView { job, last_run, overdue, scheduled }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct NewJob {
+    #[serde(default)]
+    kind: JobKind,
+    name: String,
+    repo_dir: String,
+    sources: Vec<String>,
+    schedule: Schedule,
+    /// Inutile pour une copie simple.
+    #[serde(default)]
+    password: String,
+}
+
+/// Indique où se trouve Kopia.
+#[tauri::command]
+fn kopia_status() -> Result<String, String> {
+    Kopia::locate()
+        .map(|p| p.to_string_lossy().into_owned())
+        .ok_or_else(kopia_not_found)
+}
+
+#[tauri::command]
+async fn jobs_list() -> Result<Vec<JobView>, String> {
+    blocking(|| {
+        let store = Store::default_location()?;
+        let now = now_secs();
+        let jobs = store.load_jobs()?;
+        refresh_watchdog_once(!jobs.is_empty());
+        Ok(jobs.into_iter().map(|j| view(&store, j, now)).collect())
+    })
+    .await
+}
+
+/// La tâche de surveillance (alertes hors de la fenêtre) est réinstallée une fois par
+/// lancement de l'application : elle se répare si quelqu'un l'a supprimée, et son chemin
+/// reste à jour si l'application a été déplacée ou mise à jour. Best effort : une
+/// surveillance absente ne doit jamais empêcher d'afficher les plans.
+fn refresh_watchdog_once(needed: bool) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static DONE: AtomicBool = AtomicBool::new(false);
+    if needed && !DONE.swap(true, Ordering::Relaxed) {
+        if let Ok(exe) = std::env::current_exe() {
+            let _ = scheduler::install_watchdog(&exe);
+        }
+    }
+}
+
+/// Crée un plan : valide, crée ou rouvre le dépôt (ce qui vérifie le mot de passe),
+/// range le mot de passe dans le trousseau, installe la planification. En cas d'échec à
+/// une étape, les précédentes sont défaites.
+#[tauri::command]
+async fn job_create(new: NewJob) -> Result<JobView, String> {
+    blocking(move || {
+        runner::validate_new_job(
+            &new.name,
+            &new.repo_dir,
+            &new.sources,
+            &new.password,
+            &new.schedule,
+            new.kind,
+        )?;
+        let store = Store::default_location()?;
+        let mut jobs = store.load_jobs()?;
+
+        let job = Job {
+            id: store::new_job_id(),
+            kind: new.kind,
+            name: new.name.trim().to_string(),
+            repo_dir: new.repo_dir.clone(),
+            sources: new.sources.clone(),
+            schedule: new.schedule.clone(),
+            created_at: now_secs(),
+        };
+
+        match job.kind {
+            JobKind::Protected => {
+                kopia_for(&store, &job)?.ensure_repo(Path::new(&job.repo_dir), &new.password, true)?;
+                secrets::set(&job.id, &new.password)?;
+            }
+            JobKind::Simple => {
+                mirror::init_destination(Path::new(&job.repo_dir), &job.id, &job.sources)?;
+            }
+        }
+
+        let exe = std::env::current_exe()
+            .map_err(|e| format!("Chemin de l'application introuvable : {e}"))?;
+        if let Err(e) = scheduler::install(&exe, &job) {
+            undo_setup(&job);
+            return Err(e);
+        }
+        // Surveillance commune à tous les plans (alertes hors de la fenêtre), best effort.
+        let _ = scheduler::install_watchdog(&exe);
+        jobs.push(job.clone());
+        if let Err(e) = store.save_jobs(&jobs) {
+            let _ = scheduler::uninstall(&job.id);
+            undo_setup(&job);
+            return Err(e);
+        }
+        Ok(view(&store, job, now_secs()))
+    })
+    .await
+}
+
+/// Supprime un plan et sa planification. Les sauvegardes déjà faites ne sont PAS effacées.
+#[tauri::command]
+async fn job_delete(job_id: String) -> Result<(), String> {
+    blocking(move || {
+        let store = Store::default_location()?;
+        let mut jobs = store.load_jobs()?;
+        let job = jobs
+            .iter()
+            .find(|j| j.id == job_id)
+            .cloned()
+            .ok_or_else(|| "Plan de sauvegarde introuvable".to_string())?;
+        // Si la planification ne peut pas être retirée, le plan reste pour réessayer :
+        // sinon une tâche orpheline continuerait de s'exécuter.
+        scheduler::uninstall(&job_id)?;
+        jobs.retain(|j| j.id != job_id);
+        store.save_jobs(&jobs)?;
+        // Plus aucun plan : la surveillance n'a plus rien à surveiller.
+        if jobs.is_empty() {
+            let _ = scheduler::uninstall_watchdog();
+        }
+        // Mot de passe (sauvegarde protégée) ou marque de destination (copie simple).
+        // Les fichiers déjà sauvegardés ou copiés ne sont jamais touchés.
+        undo_setup(&job);
+        store.delete_status(&job_id);
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn job_run_now(job_id: String) -> Result<RunStatus, String> {
+    blocking(move || {
+        let store = Store::default_location()?;
+        let job = store.find_job(&job_id)?;
+        if job.kind == JobKind::Simple {
+            return Ok(runner::run_job(&store, Path::new(""), &job, ""));
+        }
+        let bin = Kopia::locate().ok_or_else(kopia_not_found)?;
+        let password = secrets::get(&job.id)?;
+        Ok(runner::run_job(&store, &bin, &job, &password))
+    })
+    .await
+}
+
+fn same_path(a: &str, b: &str) -> bool {
+    path_is_inside(a, b) && path_is_inside(b, a)
+}
+
+/// Versions du plan, de la plus récente à la plus ancienne. Un dépôt peut contenir les
+/// sauvegardes d'autres plans : on ne garde que celles des dossiers de celui-ci.
+#[tauri::command]
+async fn job_snapshots(job_id: String) -> Result<Vec<Snapshot>, String> {
+    blocking(move || {
+        let store = Store::default_location()?;
+        let job = store.find_job(&job_id)?;
+        require_protected(&job)?;
+        let password = secrets::get(&job.id)?;
+        let kopia = kopia_for(&store, &job)?;
+        kopia.ensure_repo(Path::new(&job.repo_dir), &password, false)?;
+        let mut list: Vec<Snapshot> = kopia
+            .snapshot_list(&password)?
+            .into_iter()
+            .filter(|s| job.sources.iter().any(|src| same_path(src, &s.source.path)))
+            .collect();
+        list.reverse();
+        Ok(list)
+    })
+    .await
+}
+
+/// Exporte une version en fichiers ordinaires dans un nouveau sous-dossier de `target`
+/// (jamais dans un dossier existant). Renvoie le chemin du dossier créé.
+/// `label` : date de la version, formatée en heure locale par l'interface.
+#[tauri::command]
+async fn job_export(
+    job_id: String,
+    snapshot_id: String,
+    target: String,
+    label: String,
+) -> Result<String, String> {
+    blocking(move || {
+        if target.trim().is_empty() {
+            return Err("Choisis un dossier pour l'export.".to_string());
+        }
+        let store = Store::default_location()?;
+        let job = store.find_job(&job_id)?;
+        require_protected(&job)?;
+        let password = secrets::get(&job.id)?;
+        let kopia = kopia_for(&store, &job)?;
+        kopia.ensure_repo(Path::new(&job.repo_dir), &password, false)?;
+        // On retrouve la version dans la liste de Kopia : l'identifiant doit exister ET
+        // appartenir à ce plan (un dépôt peut contenir les sauvegardes d'autres plans).
+        let snapshot = kopia
+            .snapshot_list(&password)?
+            .into_iter()
+            .find(|s| s.id == snapshot_id)
+            .filter(|s| job.sources.iter().any(|src| same_path(src, &s.source.path)))
+            .ok_or_else(|| "Cette version n'existe pas dans ce plan.".to_string())?;
+        let dest = export::export_snapshot(
+            &kopia,
+            &job.repo_dir,
+            &snapshot.id,
+            &snapshot.source.path,
+            &label,
+            &PathBuf::from(&target),
+            &password,
+        )?;
+        // L'export a réussi : un souci d'historique ne doit pas le faire passer pour un échec.
+        let _ = export::record_export(&store, Some(&job.name), &snapshot, &dest);
+        Ok(dest.to_string_lossy().into_owned())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn settings_get() -> Result<store::Settings, String> {
+    blocking(|| Ok(Store::default_location()?.load_settings())).await
+}
+
+#[tauri::command]
+async fn settings_set_notifications(enabled: bool) -> Result<(), String> {
+    blocking(move || {
+        let store = Store::default_location()?;
+        let mut settings = store.load_settings();
+        settings.notifications = enabled;
+        store.save_settings(&settings)
+    })
+    .await
+}
+
+/// Envoie une notification d'essai, pour que l'utilisateur vérifie qu'elles lui parviennent
+/// (mode « Ne pas déranger », notifications coupées…).
+#[tauri::command]
+async fn notification_test() -> Result<(), String> {
+    blocking(|| {
+        notify::send(
+            "Sauvegarde : test",
+            "Si tu vois ce message, les alertes de sauvegarde t'atteindront.",
+        )
+    })
+    .await
+}
+
+/// Taille de ce qu'une première copie représenterait (fichiers lus seulement par leur
+/// taille, rien n'est copié).
+#[tauri::command]
+async fn simple_preview(sources: Vec<String>) -> Result<mirror::Scan, String> {
+    blocking(move || {
+        let mut total = mirror::Scan::default();
+        for s in &sources {
+            let scan = mirror::scan(Path::new(s));
+            total.files += scan.files;
+            total.bytes += scan.bytes;
+        }
+        Ok(total)
+    })
+    .await
+}
+
+/// « J'ai déjà une sauvegarde » : ouvre un dossier de sauvegarde existant (disque
+/// branché sur un nouvel ordinateur, par exemple) et liste TOUTES ses versions, quel que
+/// soit l'ordinateur d'origine. Ne crée aucun plan et ne retient pas le mot de passe :
+/// l'interface le repasse à chaque appel et l'oublie en fermant le panneau.
+#[tauri::command]
+async fn library_open(repo_dir: String, password: String) -> Result<Vec<Snapshot>, String> {
+    blocking(move || {
+        if repo_dir.trim().is_empty() {
+            return Err("Choisis le dossier où se trouve la sauvegarde.".to_string());
+        }
+        let store = Store::default_location()?;
+        let kopia = kopia_for_dir(&store, &repo_dir)?;
+        // Jamais de création : un dossier qui n'est pas une sauvegarde reste intact.
+        kopia.ensure_repo(Path::new(&repo_dir), &password, false)?;
+        let mut list = kopia.snapshot_list(&password)?;
+        list.reverse();
+        Ok(list)
+    })
+    .await
+}
+
+/// Exporte une version d'une sauvegarde ouverte avec `library_open`.
+#[tauri::command]
+async fn library_export(
+    repo_dir: String,
+    password: String,
+    snapshot_id: String,
+    target: String,
+    label: String,
+) -> Result<String, String> {
+    blocking(move || {
+        if target.trim().is_empty() {
+            return Err("Choisis un dossier pour l'export.".to_string());
+        }
+        let store = Store::default_location()?;
+        let kopia = kopia_for_dir(&store, &repo_dir)?;
+        kopia.ensure_repo(Path::new(&repo_dir), &password, false)?;
+        let snapshot = kopia
+            .snapshot_list(&password)?
+            .into_iter()
+            .find(|s| s.id == snapshot_id)
+            .ok_or_else(|| "Cette version n'existe pas dans cette sauvegarde.".to_string())?;
+        let dest = export::export_snapshot(
+            &kopia,
+            &repo_dir,
+            &snapshot.id,
+            &snapshot.source.path,
+            &label,
+            &PathBuf::from(&target),
+            &password,
+        )?;
+        let _ = export::record_export(&store, None, &snapshot, &dest);
+        Ok(dest.to_string_lossy().into_owned())
+    })
+    .await
+}
+
+/// Un export de l'historique, avec l'état actuel de son dossier.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ExportView {
+    #[serde(flatten)]
+    record: store::ExportRecord,
+    /// Faux si le dossier exporté a été déplacé ou supprimé depuis.
+    exists: bool,
+}
+
+/// Historique des exports, du plus récent au plus ancien.
+#[tauri::command]
+async fn exports_list() -> Result<Vec<ExportView>, String> {
+    blocking(|| {
+        let store = Store::default_location()?;
+        let mut list: Vec<ExportView> = store
+            .load_exports()?
+            .into_iter()
+            .map(|record| {
+                let exists = Path::new(&record.target).is_dir();
+                ExportView { record, exists }
+            })
+            .collect();
+        list.reverse();
+        Ok(list)
+    })
+    .await
+}
+
+/// Retire un export de l'historique. Les fichiers exportés ne sont pas supprimés.
+#[tauri::command]
+async fn export_forget(export_id: String) -> Result<(), String> {
+    blocking(move || Store::default_location()?.remove_export(&export_id)).await
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(tauri::generate_handler![
+            kopia_status,
+            jobs_list,
+            job_create,
+            job_delete,
+            job_run_now,
+            job_snapshots,
+            job_export,
+            simple_preview,
+            settings_get,
+            settings_set_notifications,
+            notification_test,
+            exports_list,
+            export_forget,
+            library_open,
+            library_export
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}
