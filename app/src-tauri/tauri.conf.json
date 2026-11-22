@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "app",
+  "productName": "Sauvegarde",
   "version": "0.1.0",
   "identifier": "com.backup.app",
   "build": {
@@ -23,13 +23,28 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": ["nsis"],
+    "shortDescription": "Sauvegarde simple de vos fichiers",
+    "longDescription": "Sauvegarde protégée avec versions et mot de passe, copie simple en fichiers ordinaires, planification et alertes.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "externalBin": ["binaries/kopia"],
+    "resources": {
+      "licenses/kopia-LICENSE.txt": "licenses/kopia-LICENSE.txt",
+      "licenses/THIRD-PARTY-NOTICES.md": "licenses/THIRD-PARTY-NOTICES.md"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["French"],
+        "displayLanguageSelector": false,
+        "installerHooks": "windows/hooks.nsh"
+      }
+    }
   }
 }

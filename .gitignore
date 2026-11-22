@@ -8,3 +8,6 @@ Thumbs.db
 
 # Les dossiers de compilation et de dépendances sont ignorés dans app/.gitignore
 # et app/src-tauri/.gitignore (node_modules, dist, target, gen/schemas).
+
+# Kopia embarqué : récupéré par scripts/fetch-kopia.ps1 (50 Mo, non versionné)
+/app/src-tauri/binaries/

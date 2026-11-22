@@ -88,8 +88,16 @@ Plan de type `simple` : pas de Kopia, pas de mot de passe, pas de trousseau. Mê
 - Alerte si aucune sauvegarde réussie depuis N jours (le point faible de la plupart des outils). **Fait**, à deux niveaux :
   - Dans la fenêtre : bannière rouge (2 jours pour un plan quotidien, 9 pour un hebdomadaire).
   - **Hors de la fenêtre** (`alerts.rs`, `notify.rs`) : notification du système. Deux déclencheurs : la fin de chaque exécution planifiée (échec signalé tout de suite), et une tâche de surveillance commune (`BackupApp\Watchdog` : `app --check-alerts` 3 min après l'ouverture de session + chaque jour à 11 h) pour les cas où plus rien ne s'exécute (tâche supprimée, PC éteint depuis des jours, disque jamais rebranché). Une alerte par plan (la plus grave : retard > échec > planification disparue), jamais répétée avant 20 h, regroupée en une seule notification au-delà de 3, rappelée dès qu'un problème résolu revient. Réglage on/off et bouton d'essai dans l'interface. La surveillance est réinstallée à chaque lancement de l'application et retirée quand le dernier plan disparaît.
-  - Limites : sous Windows la notification est émise sous l'identité « Windows PowerShell » (pas d'installeur qui enregistre l'application) ; cliquer dessus n'ouvre pas l'application ; macOS (`osascript`, launchd) non testé.
+  - Identité : une fois l'application installée, la notification est émise au nom de l'application (le raccourci du menu Démarrer créé par l'installeur porte l'identifiant `com.backup.app`) ; sinon (développement, version portable) sous l'identité « Windows PowerShell », la seule que Windows accepte alors. **Vérifié dans le script de l'installeur, pas encore par une installation réelle.**
+  - Limites : cliquer sur la notification n'ouvre pas l'application ; macOS (`osascript`, launchd) non testé.
 - Vérification automatique périodique : restauration d'un échantillon de fichiers dans un dossier temporaire et comparaison.
+
+## Distribution (Windows : installeur fait, non essayé)
+- Kopia est un programme embarqué (sidecar Tauri) posé à côté de l'application (`kopia.exe`), version et somme SHA-256 fixées dans `scripts/fetch-kopia.ps1`. Licence Apache 2.0 livrée avec l'application (`licenses/`). L'application installée n'utilise jamais un Kopia pris sur le PATH.
+- Installeur NSIS, par utilisateur (sans droits administrateur), en français, ~13 Mo. Désinstallation : retire les tâches planifiées `BackupApp\` (sauf en cas de mise à jour) ; ne touche ni aux sauvegardes, ni aux données de l'application, ni aux mots de passe du trousseau.
+- À chaque lancement, l'application repointe vers elle-même les tâches planifiées existantes et recrée la surveillance si elle manque. Une tâche de plan supprimée n'est volontairement pas recréée (sa disparition doit rester visible).
+- **À décider avant toute diffusion** : l'identifiant `com.backup.app` se termine par `.app`, déconseillé par Tauri (conflit avec l'extension d'un paquet macOS). Le changer modifie le dossier de données et le nom des entrées du trousseau : à faire avant qu'il existe de vraies données d'utilisateurs. Le nom de produit « Sauvegarde » est aussi provisoire.
+- Pas encore : signature de code, mises à jour automatiques, inventaire complet des licences des dépendances, icône définitive, macOS.
 
 ## Points techniques à ne pas sous-estimer
 - **Fichiers verrouillés** (Outlook, bases de données) sous Windows : prévoir le service VSS. À vérifier si Kopia le gère directement avant de l'implémenter nous-mêmes.

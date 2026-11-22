@@ -6,9 +6,25 @@ copie simple en fichiers ordinaires, export de versions, planification et alerte
 
 Le détail des choix et la feuille de route sont dans [ARCHITECTURE.md](ARCHITECTURE.md).
 
-## Développer
+## Première installation de l'environnement
 
-Prérequis : Node.js, Rust, et le binaire Kopia (voir ci-dessous).
+Prérequis : Node.js et Rust.
+
+Kopia est **embarqué** dans l'application (programme « sidecar » de Tauri). Il n'est pas
+versionné (50 Mo) : il faut le récupérer **avant la première compilation**, sinon Tauri
+refuse de compiler.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\fetch-kopia.ps1
+```
+
+Le script télécharge la version officielle fixée dans le script, **vérifie sa somme SHA-256**
+(il n'écrit rien si elle est mauvaise), puis place le programme dans
+`app\src-tauri\binaries\`. Option `-ZipPath <archive>` pour partir d'une archive déjà
+téléchargée, sans réseau. Pour changer de version : modifier la version et la somme de
+contrôle dans le script (la somme est publiée dans `checksums.txt` de la version Kopia).
+
+## Développer
 
 ```powershell
 cd app
@@ -16,20 +32,27 @@ npm install
 npm run tauri dev
 ```
 
-### Kopia en développement
+En développement, l'application trouve Kopia dans cet ordre : variable `KOPIA_PATH`, Kopia
+livré à côté de l'exécutable, `binaries\` (récupéré par le script), puis le `PATH`. Une
+application installée n'utilise que `KOPIA_PATH` et son propre Kopia : jamais un Kopia pris au
+hasard sur la machine.
 
-Le binaire n'est pas versionné. En développement, l'application le cherche dans cet ordre :
-variable `KOPIA_PATH`, puis `tools/kopia/kopia-0.23.1-windows-x64/kopia.exe`, puis le `PATH`.
+## Construire l'installeur Windows
 
-Pour le récupérer : télécharger `kopia-0.23.1-windows-x64.zip` depuis
-<https://github.com/kopia/kopia/releases/tag/v0.23.1>, vérifier sa somme SHA-256, puis
-l'extraire dans `tools/kopia/` :
-
+```powershell
+cd app
+npm run tauri build -- --bundles nsis
 ```
-f0369d9657dbe47a1b8b6ff4e308c5958a4813b405d4e32ae9d81b3f2b3d8251  kopia-0.23.1-windows-x64.zip
-```
 
-(Cette étape disparaîtra quand Kopia sera embarqué dans l'application.)
+Produit `app\src-tauri\target\release\bundle\nsis\Sauvegarde_<version>_x64-setup.exe`
+(environ 13 Mo, Kopia compris). Installation **par utilisateur** (pas de droits
+administrateur), en français. La première construction fait télécharger NSIS (l'outil qui
+assemble l'installeur) par Tauri, depuis les dépôts officiels `tauri-apps`.
+
+À la désinstallation, les tâches planifiées de l'application sont retirées (pas lors d'une
+mise à jour) ; les sauvegardes déjà faites sur les disques ne sont jamais touchées.
+
+Pas encore : signature de code (Windows SmartScreen affichera un avertissement), macOS.
 
 ## Tests
 

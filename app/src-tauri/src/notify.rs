@@ -1,9 +1,10 @@
 //! Notifications du système, affichables sans fenêtre (tâche planifiée, surveillance).
 //!
-//! - Windows : notification « toast » créée par PowerShell. Faute d'installeur qui
-//!   enregistre l'application auprès de Windows, elle est émise sous l'identité de
-//!   Windows PowerShell : le titre de la notification s'affiche donc avec ce nom. Ce sera
-//!   remplacé par l'identité de l'application une fois l'installeur en place.
+//! - Windows : notification « toast » créée par PowerShell. Une fois l'application installée,
+//!   elle est émise au nom de l'application : l'installeur crée le raccourci du menu
+//!   Démarrer avec l'identifiant `com.backup.app`, que Windows exige pour attribuer une
+//!   notification à un programme. Tant que ce raccourci n'existe pas (développement, version
+//!   portable), elle est émise sous l'identité de Windows PowerShell, seule acceptée.
 //! - macOS : `osascript` (non testé ici, pas de Mac).
 //!
 //! Le titre et le texte contiennent des noms choisis par l'utilisateur (nom de plan) : ils
@@ -31,9 +32,35 @@ $b = [System.Security.SecurityElement]::Escape($env:BACKUP_NOTIFY_BODY)
 $xml = New-Object Windows.Data.Xml.Dom.XmlDocument
 $xml.LoadXml("<toast><visual><binding template='ToastGeneric'><text>$t</text><text>$b</text></binding></visual></toast>")
 $toast = New-Object Windows.UI.Notifications.ToastNotification $xml
-$id = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
+$id = $env:BACKUP_NOTIFY_AUMID
+if (-not $id) { $id = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe' }
 [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($id).Show($toast)
 "#;
+
+/// Nom du produit, identique à `productName` dans `tauri.conf.json` (un test le vérifie) :
+/// c'est le nom du raccourci que l'installeur crée dans le menu Démarrer.
+const PRODUCT_NAME: &str = "Sauvegarde";
+
+/// Identifiant de l'application pour Windows, identique à `identifier` dans `tauri.conf.json`.
+const APP_ID: &str = crate::store::APP_ID;
+
+/// Identité de notification à utiliser : celle de l'application si son raccourci du menu
+/// Démarrer existe (application installée), sinon aucune (on retombe sur PowerShell).
+fn app_aumid(shortcut_exists: bool) -> Option<&'static str> {
+    shortcut_exists.then_some(APP_ID)
+}
+
+#[cfg(windows)]
+fn start_menu_shortcut() -> Option<std::path::PathBuf> {
+    dirs::data_dir().map(|roaming| {
+        roaming
+            .join("Microsoft")
+            .join("Windows")
+            .join("Start Menu")
+            .join("Programs")
+            .join(format!("{PRODUCT_NAME}.lnk"))
+    })
+}
 
 /// Raccourcit sans couper un caractère en deux.
 pub fn shorten(s: &str, max: usize) -> String {
@@ -67,6 +94,10 @@ pub fn send(title: &str, body: &str) -> Result<(), String> {
             .env("BACKUP_NOTIFY_TITLE", &title)
             .env("BACKUP_NOTIFY_BODY", &body)
             .creation_flags(CREATE_NO_WINDOW);
+            let installed = start_menu_shortcut().is_some_and(|p| p.is_file());
+            if let Some(id) = app_aumid(installed) {
+                cmd.env("BACKUP_NOTIFY_AUMID", id);
+            }
             return run(cmd);
         }
         #[allow(unreachable_code)]
@@ -102,6 +133,22 @@ fn run(mut cmd: Command) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn notification_identity_follows_installation() {
+        assert_eq!(app_aumid(true), Some("com.backup.app"));
+        assert_eq!(app_aumid(false), None, "non installée : identité PowerShell");
+    }
+
+    /// Les deux constantes doivent rester alignées sur la configuration de l'installeur,
+    /// sinon les notifications seraient attribuées à une identité que Windows ne connaît pas.
+    #[test]
+    fn identity_constants_match_the_installer_configuration() {
+        let conf = include_str!("../tauri.conf.json");
+        let json: serde_json::Value = serde_json::from_str(conf).unwrap();
+        assert_eq!(json["productName"], PRODUCT_NAME);
+        assert_eq!(json["identifier"], APP_ID);
+    }
 
     #[test]
     fn shortening_respects_characters() {

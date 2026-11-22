@@ -43,7 +43,9 @@ where
 }
 
 fn kopia_not_found() -> String {
-    "Kopia introuvable (définir KOPIA_PATH ou l'ajouter au PATH)".to_string()
+    "Le moteur de sauvegarde (Kopia) est introuvable : réinstalle l'application. \
+     (Développement : exécuter scripts/fetch-kopia.ps1.)"
+        .to_string()
 }
 
 fn kopia_for_dir(store: &Store, repo_dir: &str) -> Result<Kopia, String> {
@@ -103,22 +105,31 @@ async fn jobs_list() -> Result<Vec<JobView>, String> {
         let store = Store::default_location()?;
         let now = now_secs();
         let jobs = store.load_jobs()?;
-        refresh_watchdog_once(!jobs.is_empty());
+        refresh_schedules_once(&jobs);
         Ok(jobs.into_iter().map(|j| view(&store, j, now)).collect())
     })
     .await
 }
 
-/// La tâche de surveillance (alertes hors de la fenêtre) est réinstallée une fois par
-/// lancement de l'application : elle se répare si quelqu'un l'a supprimée, et son chemin
-/// reste à jour si l'application a été déplacée ou mise à jour. Best effort : une
-/// surveillance absente ne doit jamais empêcher d'afficher les plans.
-fn refresh_watchdog_once(needed: bool) {
+/// Une fois par lancement de l'application, remet les tâches planifiées d'aplomb :
+/// - la surveillance (alertes hors de la fenêtre) est recréée si elle manque ;
+/// - les tâches des plans qui existent encore sont repointées vers CETTE application, ce
+///   qui les garde valables si elle a été déplacée, mise à jour ou installée après coup.
+///
+/// Une tâche de plan absente n'est PAS recréée : sa disparition doit rester visible
+/// (bannière, alerte) au lieu d'être réparée en silence. Best effort : un souci ici ne doit
+/// jamais empêcher d'afficher les plans.
+fn refresh_schedules_once(jobs: &[Job]) {
     use std::sync::atomic::{AtomicBool, Ordering};
     static DONE: AtomicBool = AtomicBool::new(false);
-    if needed && !DONE.swap(true, Ordering::Relaxed) {
-        if let Ok(exe) = std::env::current_exe() {
-            let _ = scheduler::install_watchdog(&exe);
+    if jobs.is_empty() || DONE.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    let Ok(exe) = std::env::current_exe() else { return };
+    let _ = scheduler::install_watchdog(&exe);
+    for job in jobs {
+        if scheduler::is_installed(&job.id) {
+            let _ = scheduler::install(&exe, job);
         }
     }
 }

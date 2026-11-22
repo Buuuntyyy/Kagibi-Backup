@@ -73,6 +73,14 @@ fn repository_args<'a>(verb: &'a str, dir: &'a str) -> [&'a str; 6] {
     ]
 }
 
+/// Kopia livré avec l'application : l'installeur (sidecar Tauri) le dépose dans le dossier
+/// de l'exécutable, sans le suffixe de plateforme.
+fn bundled_in(dir: &Path) -> Option<PathBuf> {
+    let name = if cfg!(windows) { "kopia.exe" } else { "kopia" };
+    let candidate = dir.join(name);
+    candidate.is_file().then_some(candidate)
+}
+
 /// Messages clairs pour les erreurs de Kopia que l'utilisateur peut réellement rencontrer.
 fn friendly_error(stderr: &str) -> Option<&'static str> {
     if stderr.contains("invalid repository password") {
@@ -90,6 +98,23 @@ pub struct Kopia {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finds_the_kopia_shipped_next_to_the_app() {
+        let dir = std::env::temp_dir().join(format!("backup-bundled-{}", crate::store::new_job_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(bundled_in(&dir).is_none(), "dossier vide : rien à trouver");
+
+        let name = if cfg!(windows) { "kopia.exe" } else { "kopia" };
+        std::fs::write(dir.join(name), b"x").unwrap();
+        assert_eq!(bundled_in(&dir), Some(dir.join(name)));
+
+        // Un dossier qui porte ce nom n'est pas un programme.
+        let dir2 = dir.join("autre");
+        std::fs::create_dir_all(dir2.join(name)).unwrap();
+        assert!(bundled_in(&dir2).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn wrong_password_is_translated() {
@@ -119,9 +144,12 @@ impl Kopia {
         }
     }
 
-    /// Cherche Kopia : variable `KOPIA_PATH`, puis (en développement sous Windows) le
-    /// binaire téléchargé dans `tools/`, puis le PATH.
-    /// Plus tard : binaire embarqué (sidecar Tauri).
+    /// Cherche Kopia, dans cet ordre :
+    /// 1. la variable `KOPIA_PATH` (dépannage, tests) ;
+    /// 2. le Kopia livré avec l'application, à côté de son exécutable ;
+    /// 3. en développement seulement : celui récupéré par `scripts/fetch-kopia.ps1`, puis le
+    ///    PATH. Une application installée n'utilise jamais un Kopia pris au hasard sur la
+    ///    machine : sa version pourrait ne pas correspondre aux sauvegardes.
     pub fn locate() -> Option<PathBuf> {
         if let Some(p) = std::env::var_os("KOPIA_PATH") {
             let p = PathBuf::from(p);
@@ -129,22 +157,33 @@ impl Kopia {
                 return Some(p);
             }
         }
-        #[cfg(all(debug_assertions, windows))]
+        if let Some(p) = std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().and_then(bundled_in))
         {
-            let dev = PathBuf::from(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../../tools/kopia/kopia-0.23.1-windows-x64/kopia.exe"
-            ));
-            if dev.is_file() {
-                return Some(dev);
-            }
+            return Some(p);
         }
-        let name = if cfg!(windows) { "kopia.exe" } else { "kopia" };
-        std::env::var_os("PATH").and_then(|paths| {
-            std::env::split_paths(&paths)
-                .map(|dir| dir.join(name))
-                .find(|candidate| candidate.is_file())
-        })
+        #[cfg(debug_assertions)]
+        {
+            #[cfg(windows)]
+            {
+                let dev = PathBuf::from(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/binaries/kopia-x86_64-pc-windows-msvc.exe"
+                ));
+                if dev.is_file() {
+                    return Some(dev);
+                }
+            }
+            let name = if cfg!(windows) { "kopia.exe" } else { "kopia" };
+            return std::env::var_os("PATH").and_then(|paths| {
+                std::env::split_paths(&paths)
+                    .map(|dir| dir.join(name))
+                    .find(|candidate| candidate.is_file())
+            });
+        }
+        #[cfg(not(debug_assertions))]
+        None
     }
 
     fn run(&self, password: &str, args: &[&str]) -> Result<Output, String> {
