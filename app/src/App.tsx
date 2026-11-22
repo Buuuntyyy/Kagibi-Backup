@@ -42,6 +42,7 @@ import {
   IconShield,
   IconShieldAlert,
   IconTrash,
+  Logo,
 } from "./icons";
 
 type View = "home" | "computer" | "recover" | "settings";
@@ -550,7 +551,7 @@ function App() {
     <div className="shell">
       <nav className="sidebar" aria-label="Navigation">
         <div className="brand">
-          <span className="brand-mark"><IconShield size={20} /></span>
+          <span className="brand-mark"><Logo size={32} /></span>
           <span className="brand-name">Kagibi Backup</span>
         </div>
         <button className={`nav ${view === "home" ? "current" : ""}`} title="Tableau de bord" onClick={() => setView("home")}>

@@ -290,13 +290,8 @@ input[type="radio"] {
 }
 
 .brand-mark {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
-  background: var(--accent);
-  color: #fff;
+  display: flex;
+  flex: none;
 }
 
 .nav {

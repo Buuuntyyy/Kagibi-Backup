@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="1024" height="1024">
+  <!-- Kagibi Backup : une boucle qui part d'un anneau de porte-clés et y revient (le cycle
+       des sauvegardes), autour d'un dossier (vos fichiers). Source des icônes :
+       `npx tauri icon icons/logo.svg` depuis app/src-tauri. -->
+  <rect width="120" height="120" rx="26" fill="#2459d6"/>
+  <g fill="none" stroke="#fff" stroke-linecap="round">
+    <path d="M41.93 26.58 A38 38 0 1 1 24.77 74.24" stroke-width="9"/>
+    <circle cx="33.13" cy="33.13" r="8.5" stroke-width="7"/>
+  </g>
+  <path d="M20.27 63.12 L14.57 78.37 L34.97 70.11 Z" fill="#fff" stroke="#fff" stroke-width="2" stroke-linejoin="round"/>
+  <g fill="#fff">
+    <rect x="42" y="45" width="16" height="8" rx="3"/>
+    <rect x="42" y="50" width="36" height="26" rx="5"/>
+  </g>
+</svg>
