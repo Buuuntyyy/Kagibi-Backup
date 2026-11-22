@@ -69,16 +69,19 @@ const STRENGTH = ["Trop court", "Correct", "Bon", "Très bon"];
 
 export default function Wizard({
   initialKind,
+  initialSources,
   onClose,
   onCreated,
 }: {
   initialKind: JobKind | null;
+  /** Dossiers déjà cochés (depuis « Mon ordinateur » : « Ajouter »). */
+  initialSources?: string[];
   onClose: () => void;
   onCreated: (job: Job, runNow: boolean) => void;
 }) {
   const [step, setStep] = useState(initialKind ? 1 : 0);
   const [kind, setKind] = useState<JobKind | null>(initialKind);
-  const [sources, setSources] = useState<string[]>([]);
+  const [sources, setSources] = useState<string[]>(initialSources ?? []);
   const [suggested, setSuggested] = useState<{ label: string; path: string }[]>([]);
   const [size, setSize] = useState<{ files: number; bytes: number } | null>(null);
   const [drives, setDrives] = useState<Drive[] | null>(null);

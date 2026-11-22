@@ -1,4 +1,5 @@
 pub mod alerts;
+pub mod coverage;
 pub mod drives;
 pub mod engine;
 pub mod export;
@@ -391,6 +392,10 @@ struct Suggested {
 /// redirection éventuelle, vers OneDrive par exemple).
 #[tauri::command]
 fn suggested_folders() -> Vec<Suggested> {
+    personal_folders()
+}
+
+fn personal_folders() -> Vec<Suggested> {
     [
         ("Documents", dirs::document_dir()),
         ("Images", dirs::picture_dir()),
@@ -405,6 +410,38 @@ fn suggested_folders() -> Vec<Suggested> {
         Some(Suggested { label, path: dir.to_string_lossy().into_owned() })
     })
     .collect()
+}
+
+/// Ce qui est sauvegardé ou non sur cet ordinateur, dossier par dossier.
+#[tauri::command]
+async fn coverage_list() -> Result<Vec<coverage::Entry>, String> {
+    blocking(|| {
+        let store = Store::default_location()?;
+        let now = now_secs();
+        let plans: Vec<coverage::PlanInfo> = store
+            .load_jobs()?
+            .into_iter()
+            .map(|job| {
+                let v = view(&store, job, now);
+                let failed = v.last_run.as_ref().is_some_and(|r| !r.ok);
+                coverage::PlanInfo {
+                    id: v.job.id.clone(),
+                    name: v.job.name.clone(),
+                    kind: v.job.kind,
+                    automatic: v.job.schedule.is_automatic(),
+                    healthy: v.overdue.is_none() && !failed && v.scheduled,
+                    last_success: v.last_run.as_ref().and_then(|r| r.last_success),
+                    sources: v.job.sources,
+                }
+            })
+            .collect();
+        let personal: Vec<(String, String)> = personal_folders()
+            .into_iter()
+            .map(|s| (s.label.to_string(), s.path))
+            .collect();
+        Ok(coverage::evaluate(&personal, &plans))
+    })
+    .await
 }
 
 /// Taille de ce que la première sauvegarde représenterait (fichiers lus seulement par
@@ -532,6 +569,7 @@ pub fn run() {
             sources_size,
             drives_list,
             suggested_folders,
+            coverage_list,
             settings_get,
             settings_set_notifications,
             notification_test,

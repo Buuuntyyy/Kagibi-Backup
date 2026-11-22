@@ -5,6 +5,7 @@ import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import "./App.css";
 import Wizard from "./Wizard";
 import Recover from "./Recover";
+import Computer from "./Computer";
 import {
   Health,
   Job,
@@ -17,6 +18,9 @@ import {
   baseName,
   describeSchedule,
   formatDate,
+  CoverageEntry,
+  OPTIONAL_FOLDERS,
+  isCovered,
   health,
   isAutomatic,
   needsAttention,
@@ -30,6 +34,7 @@ import {
   IconExternal,
   IconHome,
   IconLock,
+  IconMonitor,
   IconPlay,
   IconPlus,
   IconRestore,
@@ -39,7 +44,42 @@ import {
   IconTrash,
 } from "./icons";
 
-type View = "home" | "recover" | "settings";
+type View = "home" | "computer" | "recover" | "settings";
+
+// Ligne du tableau de bord : n'apparaît que si des dossiers personnels ne sont pas
+// sauvegardés. Le détail est dans « Mon ordinateur ».
+function CoverageBanner({
+  coverage,
+  onAdd,
+  onShow,
+}: {
+  coverage: CoverageEntry[];
+  onAdd: (paths: string[]) => void;
+  onShow: () => void;
+}) {
+  const counted = coverage.filter((e) => e.personal && !OPTIONAL_FOLDERS.includes(e.label ?? ""));
+  const missing = counted.filter((e) => !isCovered(e));
+  if (missing.length === 0) return null;
+  const names = missing.map((e) => e.label ?? baseName(e.path));
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} et ${names[names.length - 1]}`;
+  const covered = counted.length - missing.length;
+  return (
+    <section className="coverage-banner">
+      <IconMonitor size={20} />
+      <p>
+        <strong>
+          {covered} dossier{covered > 1 ? "s" : ""} personnel{covered > 1 ? "s" : ""} sur {counted.length} sauvegardé
+          {covered > 1 ? "s" : ""}.
+        </strong>{" "}
+        {list} {missing.length > 1 ? "ne le sont pas" : "ne l'est pas"} (ou seulement en partie, ou une fois).
+      </p>
+      <button className="link" onClick={onShow}>Voir le détail</button>
+      <button className="small-btn" onClick={() => onAdd(missing.map((e) => e.path))}>
+        <IconPlus size={14} /> Ajouter
+      </button>
+    </section>
+  );
+}
 
 const HEALTH_LABEL: Record<Health, string> = {
   running: "En cours…",
@@ -403,10 +443,11 @@ function App() {
   const [kopiaError, setKopiaError] = useState<string | null>(null);
   const [jobs, setJobs] = useState<Job[] | null>(null);
   const [view, setView] = useState<View>("home");
-  const [wizard, setWizard] = useState<{ kind: JobKind | null } | null>(null);
+  const [wizard, setWizard] = useState<{ kind: JobKind | null; sources?: string[] } | null>(null);
   const [recoverJob, setRecoverJob] = useState<string | null>(null);
   const [running, setRunning] = useState<string[]>([]);
   const [notice, setNotice] = useState<Notice | null>(null);
+  const [coverage, setCoverage] = useState<CoverageEntry[] | null>(null);
   const closeNotice = useCallback(() => setNotice(null), []);
 
   const loadJobs = useCallback(async () => {
@@ -416,7 +457,13 @@ function App() {
       setNotice({ kind: "error", text: String(e) });
       setJobs([]);
     }
+    // Après les plans : la couverture dépend de leur état.
+    invoke<CoverageEntry[]>("coverage_list")
+      .then(setCoverage)
+      .catch(() => setCoverage([]));
   }, []);
+
+  const addFolders = (sources: string[]) => setWizard({ kind: null, sources });
 
   useEffect(() => {
     invoke<string>("kopia_status")
@@ -485,6 +532,7 @@ function App() {
 
   const TITLES: Record<View, string> = {
     home: "Tableau de bord",
+    computer: "Mon ordinateur",
     recover: "Récupérer mes fichiers",
     settings: "Réglages",
   };
@@ -499,6 +547,9 @@ function App() {
         <button className={`nav ${view === "home" ? "current" : ""}`} title="Tableau de bord" onClick={() => setView("home")}>
           <IconHome /> <span>Tableau de bord</span>
           {attention > 0 && <span className="nav-badge">{attention}</span>}
+        </button>
+        <button className={`nav ${view === "computer" ? "current" : ""}`} title="Mon ordinateur" onClick={() => setView("computer")}>
+          <IconMonitor /> <span>Mon ordinateur</span>
         </button>
         <button
           className={`nav ${view === "recover" ? "current" : ""}`}
@@ -536,6 +587,7 @@ function App() {
             <StatusHero jobs={jobs} running={running} onCreate={(k) => setWizard({ kind: k })} onRun={runNow} onReschedule={reschedule} />
             {jobs.length > 0 && (
               <>
+                {coverage && <CoverageBanner coverage={coverage} onAdd={addFolders} onShow={() => setView("computer")} />}
                 <Stats jobs={jobs} />
                 <h2 className="section-title">Mes sauvegardes</h2>
                 <div className="tiles">
@@ -560,6 +612,8 @@ function App() {
           </>
         )}
 
+        {view === "computer" && <Computer coverage={coverage} onAdd={addFolders} />}
+
         {view === "recover" && jobs && (
           <Recover key={recoverJob ?? "all"} jobs={jobs} initialJobId={recoverJob} setNotice={setNotice} />
         )}
@@ -570,6 +624,7 @@ function App() {
       {wizard && (
         <Wizard
           initialKind={wizard.kind}
+          initialSources={wizard.sources}
           onClose={() => setWizard(null)}
           onCreated={(job, now) => {
             setWizard(null);

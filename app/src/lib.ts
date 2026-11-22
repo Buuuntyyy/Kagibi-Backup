@@ -45,7 +45,56 @@ export interface Drive {
   total?: number | null;
 }
 
-export type Notice = { kind: "info" | "ok" | "error"; text: string; path?: string };
+/** Niveau de protection d'un dossier, du meilleur au pire. */
+export type CoverLevel = "protected" | "copied" | "pending" | "late" | "oneOff" | "partial" | "none";
+
+export interface Cover {
+  planId: string;
+  planName: string;
+  level: CoverLevel;
+  lastSuccess?: number | null;
+  subfolder?: string | null;
+}
+
+export interface CoverageEntry {
+  label?: string | null;
+  path: string;
+  personal: boolean;
+  level: CoverLevel;
+  full: Cover[];
+  partial: Cover[];
+}
+
+export const LEVEL_LABEL: Record<CoverLevel, string> = {
+  protected: "Protégé",
+  copied: "Copié, sans versions",
+  pending: "Bientôt sauvegardé",
+  late: "En retard",
+  oneOff: "Copie ponctuelle",
+  partial: "En partie",
+  none: "Non sauvegardé",
+};
+
+export const LEVEL_TONE: Record<CoverLevel, string> = {
+  protected: "ok",
+  copied: "info",
+  pending: "neutral",
+  late: "bad",
+  oneOff: "warn",
+  partial: "warn",
+  none: "bad",
+};
+
+/** Dossiers personnels dont l'absence de sauvegarde n'est pas signalée : leur contenu se
+ *  retélécharge en général. */
+export const OPTIONAL_FOLDERS = ["Téléchargements"];
+
+/** Un dossier « réellement » sauvegardé : entièrement, et autrement qu'une seule fois. */
+export function isCovered(e: CoverageEntry): boolean {
+  return e.level === "protected" || e.level === "copied" || e.level === "pending" || e.level === "late";
+}
+
+export type Notice ={ kind: "info" | "ok" | "error"; text: string; path?: string };
 export type SetNotice = (n: Notice | null) => void;
 
 export const DAYS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"];

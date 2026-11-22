@@ -132,6 +132,19 @@ export const IconHome = (p: P) => (
   </Svg>
 );
 
+export const IconMonitor = (p: P) => (
+  <Svg {...p}>
+    <rect x="3" y="4" width="18" height="12" rx="2" />
+    <path d="M8.5 20h7M12 16v4" />
+  </Svg>
+);
+
+export const IconChevron = (p: P) => (
+  <Svg {...p}>
+    <path d="m9 6 6 6-6 6" />
+  </Svg>
+);
+
 export const IconSettings = (p: P) => (
   <Svg {...p}>
     <circle cx="12" cy="12" r="3" />
