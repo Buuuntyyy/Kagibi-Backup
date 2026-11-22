@@ -2,9 +2,9 @@
 //! notification du système, sans répéter la même alerte toute la journée.
 //!
 //! Appelé (1) à la fin de chaque exécution planifiée, pour signaler un échec tout de suite,
-//! et (2) par la tâche de surveillance (`app --check-alerts`, à l'ouverture de session et
-//! chaque jour), pour les cas où plus rien ne s'exécute : tâche supprimée, ordinateur
-//! éteint depuis des jours, disque jamais rebranché…
+//! et (2) par la tâche de surveillance (`app --check-alerts`, chaque jour, rattrapée au
+//! rallumage si l'heure a été manquée), pour les cas où plus rien ne s'exécute : tâche
+//! supprimée, ordinateur éteint depuis des jours, disque jamais rebranché…
 
 use crate::notify;
 use crate::scheduler;

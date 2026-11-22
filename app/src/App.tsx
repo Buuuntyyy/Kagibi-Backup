@@ -67,11 +67,13 @@ function StatusHero({
   running,
   onCreate,
   onRun,
+  onReschedule,
 }: {
   jobs: Job[];
   running: string[];
   onCreate: (k: JobKind | null) => void;
   onRun: (j: Job) => void;
+  onReschedule: (j: Job) => void;
 }) {
   const problems = jobs.filter(needsAttention);
   const automatic = jobs.filter((j) => isAutomatic(j.schedule));
@@ -117,9 +119,15 @@ function StatusHero({
                 <span>
                   <strong>{j.name}</strong> : {problemText(j)}
                 </span>
-                <button className="small-btn" disabled={running.includes(j.id)} onClick={() => onRun(j)}>
-                  {running.includes(j.id) ? "En cours…" : "Relancer"}
-                </button>
+                {health(j, false) === "unscheduled" ? (
+                  <button className="small-btn" disabled={running.includes(j.id)} onClick={() => onReschedule(j)}>
+                    Réactiver
+                  </button>
+                ) : (
+                  <button className="small-btn" disabled={running.includes(j.id)} onClick={() => onRun(j)}>
+                    {running.includes(j.id) ? "En cours…" : "Relancer"}
+                  </button>
+                )}
               </li>
             ))}
           </ul>
@@ -223,12 +231,14 @@ function JobTile({
   onRun,
   onRecover,
   onDelete,
+  onReschedule,
 }: {
   job: Job;
   running: boolean;
   onRun: () => void;
   onRecover: () => void;
   onDelete: () => void;
+  onReschedule: () => void;
 }) {
   const h = health(job, running);
   const last = job.lastRun;
@@ -269,7 +279,10 @@ function JobTile({
         </p>
       )}
       {!job.scheduled && (
-        <p className="tile-error">La planification a disparu du système : elle ne se lance plus toute seule.</p>
+        <div className="tile-error with-action">
+          <span>La planification a disparu du système (supprimée à la main ou par un antivirus) : elle ne se lance plus toute seule.</span>
+          <button className="small-btn" disabled={running} onClick={onReschedule}>Réactiver</button>
+        </div>
       )}
 
       <footer className="tile-actions">
@@ -428,6 +441,16 @@ function App() {
     }
   }
 
+  async function reschedule(job: Job) {
+    try {
+      await invoke("job_reschedule", { jobId: job.id });
+      setNotice({ kind: "ok", text: `« ${job.name} » se relancera toute seule : ${describeSchedule(job.schedule).toLowerCase()}.` });
+    } catch (e) {
+      setNotice({ kind: "error", text: String(e) });
+    }
+    loadJobs();
+  }
+
   async function remove(job: Job) {
     const yes = await ask(
       `Supprimer « ${job.name} » ?\n\nLes sauvegardes ou copies déjà faites sur la destination ne sont pas effacées. Elle ne se lancera simplement plus.`,
@@ -510,7 +533,7 @@ function App() {
 
         {view === "home" && jobs && (
           <>
-            <StatusHero jobs={jobs} running={running} onCreate={(k) => setWizard({ kind: k })} onRun={runNow} />
+            <StatusHero jobs={jobs} running={running} onCreate={(k) => setWizard({ kind: k })} onRun={runNow} onReschedule={reschedule} />
             {jobs.length > 0 && (
               <>
                 <Stats jobs={jobs} />
@@ -524,6 +547,7 @@ function App() {
                       onRun={() => runNow(job)}
                       onRecover={() => recover(job)}
                       onDelete={() => remove(job)}
+                      onReschedule={() => reschedule(job)}
                     />
                   ))}
                   <button className="tile add-tile" onClick={() => setWizard({ kind: null })}>

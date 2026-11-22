@@ -217,14 +217,16 @@ pub const WATCHDOG_ID: &str = "Watchdog";
 /// Heure de la vérification quotidienne.
 const WATCHDOG_HOUR: u8 = 11;
 
-/// Tâche de surveillance : lance `app --check-alerts` à l'ouverture de session (3 minutes
-/// après, le temps que le réseau et les disques soient là) et chaque jour. C'est elle qui
-/// prévient quand des plans ne se lancent plus du tout (tâche supprimée, ordinateur resté
-/// éteint…), cas où aucune sauvegarde ne s'exécute donc personne ne peut signaler l'échec.
-pub fn windows_watchdog_xml(exe: &str, user: Option<&str>) -> String {
-    let user = user
-        .map(|u| format!("<UserId>{}</UserId>", xml_escape(u)))
-        .unwrap_or_default();
+/// Tâche de surveillance : lance `app --check-alerts` chaque jour, ou dès que l'ordinateur
+/// est rallumé si l'heure a été manquée. C'est elle qui prévient quand des plans ne se
+/// lancent plus du tout (tâche supprimée, ordinateur resté éteint…), cas où aucune
+/// sauvegarde ne s'exécute donc personne ne peut signaler l'échec.
+///
+/// Pas de déclencheur « à l'ouverture de session » : un programme qui se fait relancer à
+/// chaque connexion est le schéma qu'utilisent les logiciels malveillants pour rester sur
+/// une machine, et Windows Defender a supprimé l'application pour cette raison
+/// (`Behavior:Win32/Persistence.A!ml`). Le rattrapage du déclencheur quotidien suffit.
+pub fn windows_watchdog_xml(exe: &str) -> String {
     format!(
         r#"<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
@@ -232,11 +234,6 @@ pub fn windows_watchdog_xml(exe: &str, user: Option<&str>) -> String {
     <Description>Surveillance des sauvegardes (alertes)</Description>
   </RegistrationInfo>
   <Triggers>
-    <LogonTrigger>
-      <Enabled>true</Enabled>
-      {user}
-      <Delay>PT3M</Delay>
-    </LogonTrigger>
     <CalendarTrigger>
       <StartBoundary>2024-01-01T{WATCHDOG_HOUR:02}:00:00</StartBoundary>
       <Enabled>true</Enabled>
@@ -299,11 +296,7 @@ pub fn launchd_watchdog_plist(exe: &str) -> String {
 pub fn install_watchdog(exe: &Path) -> Result<(), String> {
     let exe_str = exe.to_string_lossy();
     if cfg!(windows) {
-        let user = match (std::env::var("USERDOMAIN"), std::env::var("USERNAME")) {
-            (Ok(d), Ok(u)) if !d.is_empty() && !u.is_empty() => Some(format!("{d}\\{u}")),
-            _ => None,
-        };
-        windows_create_task(WATCHDOG_ID, &windows_watchdog_xml(&exe_str, user.as_deref()))
+        windows_create_task(WATCHDOG_ID, &windows_watchdog_xml(&exe_str))
     } else if cfg!(target_os = "macos") {
         mac_load_agent(WATCHDOG_ID, &launchd_watchdog_plist(&exe_str))
     } else {
@@ -313,6 +306,87 @@ pub fn install_watchdog(exe: &Path) -> Result<(), String> {
 
 pub fn watchdog_installed() -> bool {
     is_installed(WATCHDOG_ID)
+}
+
+/// Une tâche enregistrée, comparée à l'application qui tourne.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TaskState {
+    /// Absente du système.
+    Missing,
+    /// Lance bien cette application, avec la définition actuelle.
+    Current,
+    /// Lance une autre copie de l'application (déplacée, réinstallée) ou une ancienne
+    /// définition : à réécrire.
+    Outdated,
+}
+
+/// Définition enregistrée : XML de la tâche (Windows) ou fichier de l'agent (macOS).
+fn installed_definition(id: &str) -> Option<String> {
+    if cfg!(windows) {
+        run_cmd("schtasks", &["/Query", "/TN", &task_name(id), "/XML"]).ok()
+    } else if cfg!(target_os = "macos") {
+        launch_agent_path(id).ok().and_then(|p| fs::read_to_string(p).ok())
+    } else {
+        None
+    }
+}
+
+fn between<'a>(s: &'a str, open: &str, close: &str) -> Option<&'a str> {
+    let start = s.find(open)? + open.len();
+    let len = s[start..].find(close)?;
+    Some(&s[start..start + len])
+}
+
+fn xml_unescape(s: &str) -> String {
+    s.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&amp;", "&")
+}
+
+/// Programme lancé par une définition de tâche (XML Windows) ou d'agent (plist macOS).
+pub fn program_in_definition(definition: &str) -> Option<String> {
+    let raw = match between(definition, "<Command>", "</Command>") {
+        Some(cmd) => cmd,
+        None => {
+            let args = definition.split_once("<key>ProgramArguments</key>")?.1;
+            between(args, "<string>", "</string>")?
+        }
+    };
+    Some(xml_unescape(raw.trim().trim_matches('"')))
+}
+
+/// Même programme ? Windows ignore la casse et accepte les deux séparateurs.
+fn same_program(a: &str, b: &str) -> bool {
+    if cfg!(windows) {
+        let norm = |s: &str| s.replace('/', "\\").to_lowercase();
+        norm(a) == norm(b)
+    } else {
+        a == b
+    }
+}
+
+/// État d'une définition par rapport à `exe`. `obsolete` : signe d'une ancienne version
+/// de la définition, qui doit être réécrite même si le programme est le bon.
+fn definition_state(definition: Option<&str>, exe: &Path, obsolete: &[&str]) -> TaskState {
+    let Some(def) = definition else { return TaskState::Missing };
+    let points_here = program_in_definition(def)
+        .is_some_and(|p| same_program(&p, &exe.to_string_lossy()));
+    if points_here && !obsolete.iter().any(|marker| def.contains(marker)) {
+        TaskState::Current
+    } else {
+        TaskState::Outdated
+    }
+}
+
+pub fn task_state(job_id: &str, exe: &Path) -> TaskState {
+    definition_state(installed_definition(job_id).as_deref(), exe, &[])
+}
+
+/// L'ancienne surveillance se lançait aussi à l'ouverture de session : à remplacer.
+pub fn watchdog_state(exe: &Path) -> TaskState {
+    definition_state(installed_definition(WATCHDOG_ID).as_deref(), exe, &["<LogonTrigger>"])
 }
 
 pub fn uninstall_watchdog() -> Result<(), String> {
@@ -376,20 +450,50 @@ mod tests {
     }
 
     #[test]
-    fn watchdog_task_checks_at_logon_and_daily() {
-        let xml = windows_watchdog_xml("C:\\Apps\\Backup & Co\\app.exe", Some("PC\\moi"));
-        assert!(xml.contains("<LogonTrigger>"));
-        assert!(xml.contains("<UserId>PC\\moi</UserId>"));
-        assert!(xml.contains("<Delay>PT3M</Delay>"));
+    fn watchdog_task_runs_daily_with_catch_up_but_not_at_logon() {
+        let xml = windows_watchdog_xml("C:\\Apps\\Backup & Co\\app.exe");
+        // Se faire relancer à chaque ouverture de session ressemble à un logiciel malveillant.
+        assert!(!xml.contains("LogonTrigger"));
         assert!(xml.contains("<CalendarTrigger>"));
         assert!(xml.contains("T11:00:00"));
         assert!(xml.contains("<StartWhenAvailable>true</StartWhenAvailable>"));
         assert!(xml.contains("<Arguments>--check-alerts</Arguments>"));
         assert!(xml.contains("Backup &amp; Co"));
-        // Sans nom d'utilisateur connu, la tâche reste valide (pas de balise vide).
-        assert!(!windows_watchdog_xml("a.exe", None).contains("<UserId>"));
         // Le nom réservé ne peut pas être celui d'un plan (identifiants hexadécimaux).
         assert_eq!(task_name(WATCHDOG_ID), "BackupApp\\Watchdog");
+    }
+
+    #[test]
+    fn program_is_read_back_from_both_formats() {
+        let exe = "C:\\Program Files\\Backup & Co\\app.exe";
+        let xml = windows_task_xml(exe, "x", &Schedule::Daily { time: "12:00".into() }).unwrap();
+        assert_eq!(program_in_definition(&xml).as_deref(), Some(exe));
+        let plist = launchd_plist("/Applications/B & C.app/Contents/MacOS/app", "x", &Schedule::Daily { time: "12:00".into() }).unwrap();
+        assert_eq!(program_in_definition(&plist).as_deref(), Some("/Applications/B & C.app/Contents/MacOS/app"));
+        // Forme rendue par le Planificateur : guillemets possibles autour du chemin.
+        assert_eq!(program_in_definition("<Exec><Command>\"C:\\a b\\app.exe\"</Command>").as_deref(), Some("C:\\a b\\app.exe"));
+        assert_eq!(program_in_definition("<Task/>"), None);
+    }
+
+    /// Le point qui a déclenché Windows Defender : réécrire les tâches à chaque lancement.
+    /// Une tâche qui lance déjà cette application n'est plus touchée.
+    #[test]
+    fn tasks_are_rewritten_only_when_needed() {
+        let exe = Path::new("C:\\Program Files\\Sauvegarde\\app.exe");
+        let current = windows_task_xml(&exe.to_string_lossy(), "x", &Schedule::Daily { time: "12:00".into() }).unwrap();
+        assert_eq!(definition_state(Some(&current), exe, &[]), TaskState::Current);
+        assert_eq!(definition_state(None, exe, &[]), TaskState::Missing);
+        let elsewhere = windows_task_xml("C:\\Users\\moi\\AppData\\Local\\Sauvegarde\\app.exe", "x", &Schedule::Daily { time: "12:00".into() }).unwrap();
+        assert_eq!(definition_state(Some(&elsewhere), exe, &[]), TaskState::Outdated);
+        if cfg!(windows) {
+            let other_case = current.replace("Program Files", "PROGRAM FILES");
+            assert_eq!(definition_state(Some(&other_case), exe, &[]), TaskState::Current);
+        }
+        // Ancienne surveillance (déclencheur d'ouverture de session) : remplacée.
+        let watchdog = windows_watchdog_xml(&exe.to_string_lossy());
+        assert_eq!(definition_state(Some(&watchdog), exe, &["<LogonTrigger>"]), TaskState::Current);
+        let old = watchdog.replace("<Triggers>", "<Triggers><LogonTrigger></LogonTrigger>");
+        assert_eq!(definition_state(Some(&old), exe, &["<LogonTrigger>"]), TaskState::Outdated);
     }
 
     #[test]

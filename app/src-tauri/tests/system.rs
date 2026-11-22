@@ -53,6 +53,10 @@ fn windows_task_lifecycle() {
         .unwrap();
     let xml = String::from_utf8_lossy(&out.stdout);
     assert!(xml.contains("<Friday />") || xml.contains("<Friday/>"), "{xml}");
+    // Relue depuis le Planificateur, la tâche est reconnue : pas de réécriture inutile.
+    assert_eq!(scheduler::task_state(&id, harmless), scheduler::TaskState::Current);
+    let elsewhere = std::path::Path::new("C:\\Windows\\System32\\hostname.exe");
+    assert_eq!(scheduler::task_state(&id, elsewhere), scheduler::TaskState::Outdated);
 
     scheduler::uninstall(&id).expect("suppression");
     assert!(!scheduler::is_installed(&id), "la tâche doit avoir disparu");
@@ -160,8 +164,10 @@ fn windows_watchdog_lifecycle() {
         .unwrap();
     let xml = String::from_utf8_lossy(&out.stdout);
     println!("{xml}");
-    assert!(xml.contains("LogonTrigger"), "déclencheur à l'ouverture de session manquant");
+    assert!(!xml.contains("LogonTrigger"), "pas de lancement à l'ouverture de session");
     assert!(xml.contains("CalendarTrigger"), "déclencheur quotidien manquant");
+    // Relue depuis le Planificateur, la tâche est reconnue comme à jour : pas de réécriture.
+    assert_eq!(scheduler::watchdog_state(harmless), scheduler::TaskState::Current);
     assert!(xml.contains("StartWhenAvailable>true"));
     assert!(xml.contains("--check-alerts"));
 

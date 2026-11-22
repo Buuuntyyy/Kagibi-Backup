@@ -632,6 +632,16 @@ input[type="radio"] {
   font-size: 0.86rem;
 }
 
+.tile-error.with-action {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.tile-error.with-action button {
+  flex: none;
+}
+
 .tile-actions {
   display: flex;
   gap: 8px;

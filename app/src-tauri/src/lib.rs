@@ -120,25 +120,52 @@ fn has_automatic(jobs: &[Job]) -> bool {
 
 /// Une fois par lancement de l'application, remet les tâches planifiées d'aplomb :
 /// - la surveillance (alertes hors de la fenêtre) est recréée si elle manque ;
-/// - les tâches des plans qui existent encore sont repointées vers CETTE application, ce
-///   qui les garde valables si elle a été déplacée, mise à jour ou installée après coup.
+/// - les tâches qui lancent une AUTRE copie de l'application (déplacée, réinstallée
+///   ailleurs) sont repointées vers celle-ci.
 ///
-/// Une tâche de plan absente n'est PAS recréée : sa disparition doit rester visible
-/// (bannière, alerte) au lieu d'être réparée en silence. Best effort : un souci ici ne doit
-/// jamais empêcher d'afficher les plans.
+/// Une tâche qui lance déjà cette application n'est pas touchée : réécrire des tâches à
+/// chaque démarrage est un comportement de logiciel malveillant, et Windows Defender a
+/// supprimé l'application pour cela. Une tâche de plan absente n'est PAS recréée non plus :
+/// sa disparition doit rester visible (bannière, bouton « Réactiver ») au lieu d'être
+/// réparée en silence. Best effort : un souci ici ne doit jamais empêcher d'afficher les
+/// plans.
 fn refresh_schedules_once(jobs: &[Job]) {
+    use scheduler::TaskState;
     use std::sync::atomic::{AtomicBool, Ordering};
     static DONE: AtomicBool = AtomicBool::new(false);
     if !has_automatic(jobs) || DONE.swap(true, Ordering::Relaxed) {
         return;
     }
     let Ok(exe) = std::env::current_exe() else { return };
-    let _ = scheduler::install_watchdog(&exe);
-    for job in jobs {
-        if job.schedule.is_automatic() && scheduler::is_installed(&job.id) {
+    if scheduler::watchdog_state(&exe) != TaskState::Current {
+        let _ = scheduler::install_watchdog(&exe);
+    }
+    for job in jobs.iter().filter(|j| j.schedule.is_automatic()) {
+        if scheduler::task_state(&job.id, &exe) == TaskState::Outdated {
             let _ = scheduler::install(&exe, job);
         }
     }
+}
+
+/// Recrée la planification d'un plan dont la tâche a disparu (supprimée à la main, par
+/// un antivirus…). Demandé explicitement par l'utilisateur, jamais fait en silence.
+#[tauri::command]
+async fn job_reschedule(job_id: String) -> Result<JobView, String> {
+    blocking(move || {
+        let store = Store::default_location()?;
+        let job = store.find_job(&job_id)?;
+        if !job.schedule.is_automatic() {
+            return Err("Ce plan se lance à la demande : il n'a pas de planification.".to_string());
+        }
+        let exe = std::env::current_exe()
+            .map_err(|e| format!("Chemin de l'application introuvable : {e}"))?;
+        scheduler::install(&exe, &job)?;
+        if scheduler::watchdog_state(&exe) != scheduler::TaskState::Current {
+            let _ = scheduler::install_watchdog(&exe);
+        }
+        Ok(view(&store, job, now_secs()))
+    })
+    .await
 }
 
 /// Crée un plan : valide, crée ou rouvre le dépôt (ce qui vérifie le mot de passe),
@@ -187,7 +214,9 @@ async fn job_create(new: NewJob) -> Result<JobView, String> {
                 return Err(e);
             }
             // Surveillance commune à tous les plans (alertes hors de la fenêtre), best effort.
-            let _ = scheduler::install_watchdog(&exe);
+            if scheduler::watchdog_state(&exe) != scheduler::TaskState::Current {
+                let _ = scheduler::install_watchdog(&exe);
+            }
         }
         jobs.push(job.clone());
         if let Err(e) = store.save_jobs(&jobs) {
@@ -497,6 +526,7 @@ pub fn run() {
             job_create,
             job_delete,
             job_run_now,
+            job_reschedule,
             job_snapshots,
             job_export,
             sources_size,

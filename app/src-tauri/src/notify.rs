@@ -2,7 +2,8 @@
 //!
 //! - Windows : notification « toast » créée par PowerShell. Une fois l'application installée,
 //!   elle est émise au nom de l'application : l'installeur crée le raccourci du menu
-//!   Démarrer avec l'identifiant `com.backup.app`, que Windows exige pour attribuer une
+//!   Démarrer (commun à tous les utilisateurs) avec l'identifiant `com.backup.app`, que
+//!   Windows exige pour attribuer une
 //!   notification à un programme. Tant que ce raccourci n'existe pas (développement, version
 //!   portable), elle est émise sous l'identité de Windows PowerShell, seule acceptée.
 //! - macOS : `osascript` (non testé ici, pas de Mac).
@@ -50,16 +51,20 @@ fn app_aumid(shortcut_exists: bool) -> Option<&'static str> {
     shortcut_exists.then_some(APP_ID)
 }
 
+/// Emplacements possibles du raccourci : menu Démarrer commun à tous les utilisateurs
+/// (installation dans Program Files, le mode actuel) ou propre à l'utilisateur (anciennes
+/// installations « pour moi seulement »).
 #[cfg(windows)]
-fn start_menu_shortcut() -> Option<std::path::PathBuf> {
-    dirs::data_dir().map(|roaming| {
-        roaming
-            .join("Microsoft")
+fn start_menu_shortcuts() -> Vec<std::path::PathBuf> {
+    let programs = |base: std::path::PathBuf| {
+        base.join("Microsoft")
             .join("Windows")
             .join("Start Menu")
             .join("Programs")
             .join(format!("{PRODUCT_NAME}.lnk"))
-    })
+    };
+    let common = std::env::var_os("ProgramData").map(std::path::PathBuf::from);
+    [common, dirs::data_dir()].into_iter().flatten().map(programs).collect()
 }
 
 /// Raccourcit sans couper un caractère en deux.
@@ -94,7 +99,7 @@ pub fn send(title: &str, body: &str) -> Result<(), String> {
             .env("BACKUP_NOTIFY_TITLE", &title)
             .env("BACKUP_NOTIFY_BODY", &body)
             .creation_flags(CREATE_NO_WINDOW);
-            let installed = start_menu_shortcut().is_some_and(|p| p.is_file());
+            let installed = start_menu_shortcuts().iter().any(|p| p.is_file());
             if let Some(id) = app_aumid(installed) {
                 cmd.env("BACKUP_NOTIFY_AUMID", id);
             }

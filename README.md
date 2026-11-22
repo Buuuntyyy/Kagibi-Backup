@@ -41,12 +41,18 @@ hasard sur la machine.
 
 ```powershell
 cd app
-npm run tauri build -- --bundles nsis
+npx tauri build
 ```
 
+(Seul l'installeur NSIS est configuré dans `tauri.conf.json`. Éviter
+`npm run tauri build -- --bundles nsis` dans PowerShell : PowerShell retire le `--` et
+l'option arrive à npm au lieu de Tauri.)
+
 Produit `app\src-tauri\target\release\bundle\nsis\Sauvegarde_<version>_x64-setup.exe`
-(environ 13 Mo, Kopia compris). Installation **par utilisateur** (pas de droits
-administrateur), en français. La première construction fait télécharger NSIS (l'outil qui
+(environ 13 Mo, Kopia compris). Installation dans **Program Files** (Windows demande une
+autorisation administrateur une fois), en français. Application non signée : Windows
+Defender a déjà supprimé une version précédente comme logiciel suspect, voir
+« Distribution » dans [ARCHITECTURE.md](ARCHITECTURE.md). La première construction fait télécharger NSIS (l'outil qui
 assemble l'installeur) par Tauri, depuis les dépôts officiels `tauri-apps`.
 
 À la désinstallation, les tâches planifiées de l'application sont retirées (pas lors d'une
