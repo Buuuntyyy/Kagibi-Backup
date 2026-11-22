@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub const APP_ID: &str = "com.backup.app";
+pub const APP_ID: &str = "cloud.kagibi.backup";
 const DAY: u64 = 86_400;
 
 pub fn now_secs() -> u64 {
@@ -235,8 +235,8 @@ impl Store {
         Self { root: root.into() }
     }
 
-    /// Dossier de données standard : `%APPDATA%\com.backup.app` sous Windows,
-    /// `~/Library/Application Support/com.backup.app` sous macOS.
+    /// Dossier de données standard : `%APPDATA%\cloud.kagibi.backup` sous Windows,
+    /// `~/Library/Application Support/cloud.kagibi.backup` sous macOS.
     ///
     /// `BACKUP_APP_DATA_DIR` redirige le dossier (tests de bout en bout, sans toucher aux
     /// vraies données).

@@ -182,7 +182,7 @@ fn windows_watchdog_lifecycle() {
 #[ignore = "affiche une vraie notification sur le bureau"]
 fn real_toast_is_accepted_by_the_system() {
     app_lib::notify::send(
-        "Sauvegarde : test automatique",
+        "Kagibi Backup : test automatique",
         "Notification d'essai envoyée par les tests (plan « Test é à ü & <b> »). Tu peux l'ignorer.",
     )
     .expect("le système doit accepter la notification");

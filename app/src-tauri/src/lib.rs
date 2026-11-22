@@ -369,7 +369,7 @@ async fn settings_set_notifications(enabled: bool) -> Result<(), String> {
 async fn notification_test() -> Result<(), String> {
     blocking(|| {
         notify::send(
-            "Sauvegarde : test",
+            "Kagibi Backup : test",
             "Si tu vois ce message, les alertes de sauvegarde t'atteindront.",
         )
     })

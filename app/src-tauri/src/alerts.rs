@@ -18,7 +18,7 @@ pub const RENOTIFY_AFTER_SECS: u64 = 20 * 3600;
 /// Au-delà, on regroupe en une seule notification plutôt que d'en empiler.
 const MAX_SEPARATE_TOASTS: usize = 3;
 
-const TITLE: &str = "Sauvegarde : attention";
+const TITLE: &str = "Kagibi Backup : attention";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AlertKind {

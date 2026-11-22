@@ -2,7 +2,7 @@
 //!
 //! - Windows : notification « toast » créée par PowerShell. Une fois l'application installée,
 //!   elle est émise au nom de l'application : l'installeur crée le raccourci du menu
-//!   Démarrer (commun à tous les utilisateurs) avec l'identifiant `com.backup.app`, que
+//!   Démarrer (commun à tous les utilisateurs) avec l'identifiant `cloud.kagibi.backup`, que
 //!   Windows exige pour attribuer une
 //!   notification à un programme. Tant que ce raccourci n'existe pas (développement, version
 //!   portable), elle est émise sous l'identité de Windows PowerShell, seule acceptée.
@@ -40,7 +40,7 @@ if (-not $id) { $id = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\
 
 /// Nom du produit, identique à `productName` dans `tauri.conf.json` (un test le vérifie) :
 /// c'est le nom du raccourci que l'installeur crée dans le menu Démarrer.
-const PRODUCT_NAME: &str = "Sauvegarde";
+const PRODUCT_NAME: &str = "Kagibi Backup";
 
 /// Identifiant de l'application pour Windows, identique à `identifier` dans `tauri.conf.json`.
 const APP_ID: &str = crate::store::APP_ID;
@@ -141,7 +141,7 @@ mod tests {
 
     #[test]
     fn notification_identity_follows_installation() {
-        assert_eq!(app_aumid(true), Some("com.backup.app"));
+        assert_eq!(app_aumid(true), Some("cloud.kagibi.backup"));
         assert_eq!(app_aumid(false), None, "non installée : identité PowerShell");
     }
 

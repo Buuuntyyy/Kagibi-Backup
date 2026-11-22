@@ -551,7 +551,7 @@ function App() {
       <nav className="sidebar" aria-label="Navigation">
         <div className="brand">
           <span className="brand-mark"><IconShield size={20} /></span>
-          <span className="brand-name">Sauvegarde</span>
+          <span className="brand-name">Kagibi Backup</span>
         </div>
         <button className={`nav ${view === "home" ? "current" : ""}`} title="Tableau de bord" onClick={() => setView("home")}>
           <IconHome /> <span>Tableau de bord</span>

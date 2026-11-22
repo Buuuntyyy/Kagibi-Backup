@@ -1,4 +1,4 @@
-# Sauvegarde (nom de travail)
+# Kagibi Backup
 
 Outil de sauvegarde simple pour Windows (et macOS, non testé), grand public. Sauvegarde
 protégée avec versions et mot de passe (moteur [Kopia](https://github.com/kopia/kopia)),
@@ -48,7 +48,7 @@ npx tauri build
 `npm run tauri build -- --bundles nsis` dans PowerShell : PowerShell retire le `--` et
 l'option arrive à npm au lieu de Tauri.)
 
-Produit `app\src-tauri\target\release\bundle\nsis\Sauvegarde_<version>_x64-setup.exe`
+Produit `app\src-tauri\target\release\bundle\nsis\Kagibi Backup_<version>_x64-setup.exe`
 (environ 13 Mo, Kopia compris). Installation dans **Program Files** (Windows demande une
 autorisation administrateur une fois), en français. Application non signée : Windows
 Defender a déjà supprimé une version précédente comme logiciel suspect, voir

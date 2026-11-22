@@ -10,7 +10,7 @@
 //! Le code macOS n'a pas pu être exécuté ici (pas de Mac) : la génération du fichier est
 //! testée, pas l'appel à `launchctl`.
 
-use crate::store::{Job, Schedule};
+use crate::store::{Job, Schedule, APP_ID};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -21,13 +21,16 @@ use std::os::windows::process::CommandExt;
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-/// Dossier de tâches dans le Planificateur, pour retrouver facilement les nôtres.
+/// Dossier de tâches dans le Planificateur, pour retrouver facilement les nôtres. Doit
+/// rester identique à celui du script de désinstallation (`windows/hooks.nsh`).
+pub const TASK_FOLDER: &str = "Kagibi Backup";
+
 pub fn task_name(job_id: &str) -> String {
-    format!("BackupApp\\{job_id}")
+    format!("{TASK_FOLDER}\\{job_id}")
 }
 
 pub fn launchd_label(job_id: &str) -> String {
-    format!("com.backup.app.job.{job_id}")
+    format!("{APP_ID}.job.{job_id}")
 }
 
 fn xml_escape(s: &str) -> String {
@@ -460,7 +463,7 @@ mod tests {
         assert!(xml.contains("<Arguments>--check-alerts</Arguments>"));
         assert!(xml.contains("Backup &amp; Co"));
         // Le nom réservé ne peut pas être celui d'un plan (identifiants hexadécimaux).
-        assert_eq!(task_name(WATCHDOG_ID), "BackupApp\\Watchdog");
+        assert_eq!(task_name(WATCHDOG_ID), "Kagibi Backup\\Watchdog");
     }
 
     #[test]
@@ -479,11 +482,11 @@ mod tests {
     /// Une tâche qui lance déjà cette application n'est plus touchée.
     #[test]
     fn tasks_are_rewritten_only_when_needed() {
-        let exe = Path::new("C:\\Program Files\\Sauvegarde\\app.exe");
+        let exe = Path::new("C:\\Program Files\\Kagibi Backup\\app.exe");
         let current = windows_task_xml(&exe.to_string_lossy(), "x", &Schedule::Daily { time: "12:00".into() }).unwrap();
         assert_eq!(definition_state(Some(&current), exe, &[]), TaskState::Current);
         assert_eq!(definition_state(None, exe, &[]), TaskState::Missing);
-        let elsewhere = windows_task_xml("C:\\Users\\moi\\AppData\\Local\\Sauvegarde\\app.exe", "x", &Schedule::Daily { time: "12:00".into() }).unwrap();
+        let elsewhere = windows_task_xml("C:\\Users\\moi\\AppData\\Local\\Kagibi Backup\\app.exe", "x", &Schedule::Daily { time: "12:00".into() }).unwrap();
         assert_eq!(definition_state(Some(&elsewhere), exe, &[]), TaskState::Outdated);
         if cfg!(windows) {
             let other_case = current.replace("Program Files", "PROGRAM FILES");

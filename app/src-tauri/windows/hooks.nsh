@@ -7,7 +7,7 @@
 ; Les sauvegardes déjà faites sur les disques ne sont jamais touchées.
 !macro NSIS_HOOK_PREUNINSTALL
   ${If} $UpdateMode <> 1
-    nsExec::Exec `powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -Command "Get-ScheduledTask -TaskPath '\BackupApp\' -ErrorAction SilentlyContinue | Unregister-ScheduledTask -Confirm:$$false"`
+    nsExec::Exec `powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -Command "Get-ScheduledTask -TaskPath '\Kagibi Backup\' -ErrorAction SilentlyContinue | Unregister-ScheduledTask -Confirm:$$false"`
     Pop $0
   ${EndIf}
 !macroend
