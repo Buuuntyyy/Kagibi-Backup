@@ -82,7 +82,9 @@ fn same(a: &str, b: &str) -> bool {
     path_is_inside(a, b) && path_is_inside(b, a)
 }
 
-fn entry_for(label: Option<String>, path: &str, personal: bool, plans: &[PlanInfo]) -> Entry {
+/// Couverture d'un dossier précis (par exemple un sous-dossier du Bureau) : il hérite de la
+/// protection de tout plan qui sauvegarde l'un de ses dossiers parents.
+pub fn entry_for(label: Option<String>, path: &str, personal: bool, plans: &[PlanInfo]) -> Entry {
     let mut full = vec![];
     let mut partial = vec![];
     for plan in plans {
@@ -214,6 +216,19 @@ mod tests {
         // (déjà dans le Bureau).
         let others: Vec<&str> = e.iter().filter(|x| !x.personal).map(|x| x.path.as_str()).collect();
         assert_eq!(others, ["C:\\U\\moi", "D:\\Archives"]);
+    }
+
+    #[test]
+    fn a_subfolder_inherits_the_protection_of_its_parents() {
+        let plans = vec![plan("secu", JobKind::Protected, true, true, true, &["C:\\U\\moi\\Desktop"])];
+        let sub = entry_for(None, "C:\\U\\moi\\Desktop\\Projets\\2025", false, &plans);
+        assert_eq!(sub.level, Level::Protected);
+        assert_eq!(sub.full[0].plan_id, "secu");
+        // Un dossier voisin au nom proche n'est pas couvert.
+        assert_eq!(entry_for(None, "C:\\U\\moi\\Desktop-old", false, &plans).level, Level::None);
+        // Le parent d'un dossier sauvegardé n'est couvert qu'en partie.
+        let parent = entry_for(None, "C:\\U\\moi", false, &plans);
+        assert_eq!(parent.level, Level::Partial);
     }
 
     #[test]

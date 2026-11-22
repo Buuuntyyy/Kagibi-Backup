@@ -1,12 +1,12 @@
-// « Mon ordinateur » : ce qui est sauvegardé ou non, dossier par dossier. Une liste
-// plutôt qu'un arbre ; seul un dossier sauvegardé en partie se déplie, pour montrer
-// quels sous-dossiers le sont.
+// « Mon ordinateur » : ce qui est sauvegardé ou non, dossier par dossier. Chaque ligne se
+// déplie pour montrer ses vrais sous-dossiers (chargés à la demande, un niveau à la fois),
+// et un dossier non sauvegardé se sauvegarde ou se copie d'un clic.
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
-  Cover,
   CoverageEntry,
+  JobKind,
   LEVEL_LABEL,
   LEVEL_TONE,
   OPTIONAL_FOLDERS,
@@ -15,16 +15,30 @@ import {
   formatSize,
   isCovered,
 } from "./lib";
-import { IconChevron, IconFolder, IconPlus } from "./icons";
+import { IconChevron, IconCopy, IconFolder, IconLock } from "./icons";
+
+interface ChildFolder {
+  name: string;
+  path: string;
+  hasChildren: boolean;
+  entry: CoverageEntry;
+}
+
+interface ChildFolders {
+  folders: ChildFolder[];
+  looseFiles: number;
+  truncated: boolean;
+}
+
+/** `kind` absent : plusieurs dossiers à la fois, l'assistant demande le type. */
+export type AddFn = (paths: string[], kind?: JobKind) => void;
 
 // Tailles déjà calculées pendant cette session : compter 40 Go de vidéos prend du temps,
 // on ne le refait pas à chaque visite.
 const sizeCache = new Map<string, number>();
 
 function useSizes(paths: string[]): Record<string, number> {
-  const [sizes, setSizes] = useState<Record<string, number>>(() =>
-    Object.fromEntries(paths.filter((p) => sizeCache.has(p)).map((p) => [p, sizeCache.get(p)!])),
-  );
+  const [sizes, setSizes] = useState<Record<string, number>>({});
   const key = paths.join("\n");
   useEffect(() => {
     let cancelled = false;
@@ -50,77 +64,149 @@ function useSizes(paths: string[]): Record<string, number> {
   return sizes;
 }
 
-function coverText(c: Cover): string {
+function coverText(c: CoverageEntry["full"][number]): string {
   const when = c.lastSuccess ? ` · ${c.level === "oneOff" ? "faite" : "réussie"} ${ago(c.lastSuccess)}` : "";
   return `${c.planName}${when}`;
 }
 
+function Actions({ entry, onAdd }: { entry: CoverageEntry; onAdd: AddFn }) {
+  if (isCovered(entry)) return <span className="cov-action" />;
+  return (
+    <span className="cov-action">
+      <button
+        className="small-btn"
+        onClick={() => onAdd([entry.path], "protected")}
+        title="Sauvegarde sécurisée récurrente : anciennes versions, mot de passe"
+      >
+        <IconLock size={14} /> Sauvegarder
+      </button>
+      <button
+        className="small-btn"
+        onClick={() => onAdd([entry.path], "simple")}
+        title="Copie de fichiers lisibles partout, une fois ou régulièrement"
+      >
+        <IconCopy size={14} /> Copier
+      </button>
+    </span>
+  );
+}
+
 function Row({
   entry,
+  name,
   size,
+  depth,
+  expandable,
   onAdd,
 }: {
   entry: CoverageEntry;
+  name: string;
   size?: number;
-  onAdd: (paths: string[]) => void;
+  depth: number;
+  expandable: boolean;
+  onAdd: AddFn;
 }) {
   const [open, setOpen] = useState(false);
-  const optional = entry.personal && OPTIONAL_FOLDERS.includes(entry.label ?? "");
-  const level = entry.level === "none" && optional ? "neutral" : LEVEL_TONE[entry.level];
-  const canExpand = entry.partial.length > 0;
+  const optional = depth === 0 && entry.personal && OPTIONAL_FOLDERS.includes(entry.label ?? "");
+  const tone = entry.level === "none" && optional ? "neutral" : LEVEL_TONE[entry.level];
   const by = entry.full.length > 0 ? entry.full.map(coverText).join(" · ") : null;
+  const subtitle =
+    by ??
+    (entry.level === "partial"
+      ? `${entry.partial.length} sous-dossier${entry.partial.length > 1 ? "s" : ""} sauvegardé${entry.partial.length > 1 ? "s" : ""}, pas le reste`
+      : optional
+        ? "Son contenu se retélécharge souvent : à toi de voir"
+        : depth === 0
+          ? entry.path
+          : null);
 
   return (
     <li className="cov-row">
-      <div className="cov-main">
+      <div className="cov-main" style={{ paddingLeft: depth * 24 }}>
         <button
           className={`cov-toggle ${open ? "open" : ""}`}
           onClick={() => setOpen((o) => !o)}
-          disabled={!canExpand}
-          aria-expanded={canExpand ? open : undefined}
-          aria-label={canExpand ? `Détails de ${entry.label ?? entry.path}` : undefined}
+          disabled={!expandable}
+          aria-expanded={expandable ? open : undefined}
+          aria-label={expandable ? `Sous-dossiers de ${name}` : undefined}
         >
-          {canExpand ? <IconChevron size={16} /> : <span className="cov-spacer" />}
+          {expandable ? <IconChevron size={16} /> : <span className="cov-spacer" />}
         </button>
         <span className="cov-icon"><IconFolder size={20} /></span>
         <div className="cov-text">
-          <strong title={entry.path}>{entry.label ?? baseName(entry.path)}</strong>
-          <span className="muted small" title={entry.path}>
-            {by ??
-              (entry.level === "partial"
-                ? `${entry.partial.length} sous-dossier${entry.partial.length > 1 ? "s" : ""} sauvegardé${entry.partial.length > 1 ? "s" : ""}, pas le reste`
-                : optional
-                  ? "Son contenu se retélécharge souvent : à toi de voir"
-                  : entry.path)}
-          </span>
+          <strong title={entry.path}>{name}</strong>
+          {subtitle && <span className="muted small" title={entry.path}>{subtitle}</span>}
         </div>
-        <span className="cov-size muted small">{size !== undefined ? formatSize(size) : <span className="spinner" />}</span>
-        <span className={`pill ${level}`}>{LEVEL_LABEL[entry.level]}</span>
-        <span className="cov-action">
-          {!isCovered(entry) && (
-            <button className="small-btn" onClick={() => onAdd([entry.path])}>
-              <IconPlus size={14} /> Ajouter
-            </button>
-          )}
+        <span className="cov-size muted small">
+          {size !== undefined ? formatSize(size) : <span className="spinner" />}
         </span>
+        <span className={`pill ${tone}`}>{LEVEL_LABEL[entry.level]}</span>
+        <Actions entry={entry} onAdd={onAdd} />
       </div>
-      {open && (
-        <ul className="cov-sub">
-          {entry.partial.map((c) => (
-            <li key={`${c.planId}-${c.subfolder}`}>
-              <span title={c.subfolder ?? ""}>{c.subfolder ? baseName(c.subfolder) : ""}</span>
-              <span className="muted small">{coverText(c)}</span>
-              <span className={`pill ${LEVEL_TONE[c.level]}`}>{LEVEL_LABEL[c.level]}</span>
-            </li>
-          ))}
-          <li>
-            <span>Le reste du dossier</span>
-            <span className="muted small">Aucune sauvegarde</span>
-            <span className="pill bad">{LEVEL_LABEL.none}</span>
-          </li>
-        </ul>
-      )}
+      {open && <Children parent={entry} depth={depth + 1} onAdd={onAdd} />}
     </li>
+  );
+}
+
+// Sous-dossiers d'une ligne dépliée, chargés à l'ouverture.
+function Children({ parent, depth, onAdd }: { parent: CoverageEntry; depth: number; onAdd: AddFn }) {
+  const [data, setData] = useState<ChildFolders | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(() => {
+    setError(null);
+    invoke<ChildFolders>("folder_children", { path: parent.path })
+      .then(setData)
+      .catch((e) => setError(String(e)));
+  }, [parent.path]);
+  useEffect(load, [load]);
+
+  const sizes = useSizes((data?.folders ?? []).map((f) => f.path));
+  const indent = { paddingLeft: depth * 24 + 36 };
+
+  if (error) {
+    return (
+      <p className="cov-note bad" style={indent}>
+        {error} <button className="link" onClick={load}>Réessayer</button>
+      </p>
+    );
+  }
+  if (!data) {
+    return (
+      <p className="cov-note muted" style={indent}>
+        <span className="spinner" /> Lecture du dossier…
+      </p>
+    );
+  }
+  return (
+    <>
+      {data.folders.length > 0 ? (
+        <ul className="cov-list">
+          {data.folders.map((f) => (
+            <Row
+              key={f.path}
+              entry={f.entry}
+              name={f.name}
+              size={sizes[f.path]}
+              depth={depth}
+              expandable={f.hasChildren}
+              onAdd={onAdd}
+            />
+          ))}
+        </ul>
+      ) : (
+        <p className="cov-note muted" style={indent}>Aucun sous-dossier.</p>
+      )}
+      {data.truncated && (
+        <p className="cov-note muted" style={indent}>Seuls les {data.folders.length} premiers dossiers sont affichés.</p>
+      )}
+      {data.looseFiles > 0 && !isCovered(parent) && (
+        <p className="cov-note muted" style={indent}>
+          + {data.looseFiles} fichier{data.looseFiles > 1 ? "s" : ""} directement dans « {baseName(parent.path)} » :
+          sauvegarder un sous-dossier ne les inclut pas, sauvegarde le dossier entier pour les garder.
+        </p>
+      )}
+    </>
   );
 }
 
@@ -129,7 +215,7 @@ export default function Computer({
   onAdd,
 }: {
   coverage: CoverageEntry[] | null;
-  onAdd: (paths: string[]) => void;
+  onAdd: AddFn;
 }) {
   const entries = coverage ?? [];
   const sizes = useSizes(entries.map((e) => e.path));
@@ -152,19 +238,20 @@ export default function Computer({
                 : `${covered} dossier${covered > 1 ? "s" : ""} personnel${covered > 1 ? "s" : ""} sur ${counted.length} sauvegardé${covered > 1 ? "s" : ""}`}
             </h3>
             <p className="muted small">
-              « Protégé » : sauvegarde sécurisée automatique, avec les anciennes versions. « Copié » :
-              copie automatique, sans anciennes versions. « Copie ponctuelle » : faite une fois, pas mise à jour.
+              Déplie un dossier pour voir ses sous-dossiers et sauvegarder seulement ce que tu veux.
+              « Sauvegarder » crée une sauvegarde sécurisée (anciennes versions, mot de passe) ;
+              « Copier » une copie de fichiers lisibles partout.
             </p>
           </div>
           {missing.length > 1 && (
             <button className="primary" onClick={() => onAdd(missing.map((e) => e.path))}>
-              <IconPlus size={16} /> Tout ajouter
+              Tout ajouter
             </button>
           )}
         </div>
         <ul className="cov-list">
           {personal.map((e) => (
-            <Row key={e.path} entry={e} size={sizes[e.path]} onAdd={onAdd} />
+            <Row key={e.path} entry={e} name={e.label ?? baseName(e.path)} size={sizes[e.path]} depth={0} expandable onAdd={onAdd} />
           ))}
         </ul>
       </section>
@@ -174,16 +261,15 @@ export default function Computer({
           <h3>Autres dossiers sauvegardés</h3>
           <ul className="cov-list">
             {others.map((e) => (
-              <Row key={e.path} entry={e} size={sizes[e.path]} onAdd={onAdd} />
+              <Row key={e.path} entry={e} name={baseName(e.path)} size={sizes[e.path]} depth={0} expandable onAdd={onAdd} />
             ))}
           </ul>
         </section>
       )}
 
       <p className="hint">
-        Seuls tes dossiers personnels et ceux déjà choisis dans une sauvegarde apparaissent ici. Un
-        dossier jamais sauvegardé ailleurs sur le disque (par exemple <code>C:\Projets</code>) n'est
-        pas listé.
+        Seuls tes dossiers personnels et ceux déjà choisis dans une sauvegarde sont listés au départ. Un
+        autre dossier (par exemple <code>C:\Projets</code>) se sauvegarde avec « Nouvelle sauvegarde ».
       </p>
     </>
   );

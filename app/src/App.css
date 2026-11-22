@@ -613,35 +613,32 @@ input[type="radio"] {
 }
 
 .cov-action {
-  width: 92px;
+  width: 214px;
   display: flex;
   justify-content: flex-end;
+  gap: 6px;
   flex: none;
 }
 
-.cov-sub {
-  list-style: none;
-  margin: 0 0 10px 62px;
-  padding: 0;
-  display: grid;
-  gap: 6px;
-}
-
-.cov-sub li {
-  display: grid;
-  grid-template-columns: minmax(90px, auto) 1fr auto;
+.cov-note {
+  margin: 0;
+  padding: 8px 0 10px;
+  font-size: 0.86rem;
+  border-top: 1px solid var(--border);
+  display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 6px 10px;
-  border-radius: 8px;
-  background: var(--surface-2);
-  font-size: 0.9rem;
+  gap: 8px;
 }
 
-@media (max-width: 760px) {
+.cov-list .cov-list {
+  margin-bottom: 2px;
+}
+
+@media (max-width: 900px) {
   .cov-size { display: none; }
   .cov-main > .pill { width: auto; }
   .cov-action { width: auto; }
+  .cov-action .small-btn { padding: 4px 8px; }
 }
 
 /* ---- Indicateurs ------------------------------------------------------------------- */

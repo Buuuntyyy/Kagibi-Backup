@@ -34,9 +34,20 @@ type Dest = { type: "drive"; root: string } | { type: "custom"; path: string };
 
 const STEPS = ["Type", "Contenu", "Destination", "Fréquence", "Confirmation"];
 
+function isInside(child: string, parent: string): boolean {
+  const norm = (s: string) => s.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+  return norm(child).startsWith(norm(parent) + "/");
+}
+
 /** Nom proposé d'après les dossiers, en français pour les dossiers personnels
  *  (« Pictures » s'appelle « Images » dans l'Explorateur). */
 function defaultName(sources: string[], suggested: { label: string; path: string }[]): string {
+  // Un sous-dossier d'un dossier personnel (« 2025 » dans le Bureau) garde son parent dans
+  // le nom : « Bureau - 2025 » est reconnaissable, « 2025 » non.
+  if (sources.length === 1) {
+    const inside = suggested.find((x) => x.path !== sources[0] && isInside(sources[0], x.path));
+    if (inside) return `${inside.label} - ${baseName(sources[0])}`;
+  }
   const names = sources.map((s) => suggested.find((x) => x.path === s)?.label ?? baseName(s));
   if (names.length === 0) return "";
   if (names.length === 1) return names[0];
@@ -70,16 +81,25 @@ const STRENGTH = ["Trop court", "Correct", "Bon", "Très bon"];
 export default function Wizard({
   initialKind,
   initialSources,
+  quick = false,
+  lastDestRoot,
   onClose,
   onCreated,
 }: {
   initialKind: JobKind | null;
   /** Dossiers déjà cochés (depuis « Mon ordinateur » : « Ajouter »). */
   initialSources?: string[];
+  /** Assistant raccourci : type et dossiers connus, on part de la destination et on saute
+   *  la fréquence (valeur par défaut, modifiable sur la page de confirmation). */
+  quick?: boolean;
+  /** Disque de la dernière sauvegarde (« E:\ ») : sélectionné d'office en mode raccourci. */
+  lastDestRoot?: string;
   onClose: () => void;
   onCreated: (job: Job, runNow: boolean) => void;
 }) {
-  const [step, setStep] = useState(initialKind ? 1 : 0);
+  const shortcut = quick && initialKind !== null && (initialSources?.length ?? 0) > 0;
+  const [step, setStep] = useState(shortcut ? 2 : initialKind ? 1 : 0);
+  const [editingFrequency, setEditingFrequency] = useState(false);
   const [kind, setKind] = useState<JobKind | null>(initialKind);
   const [sources, setSources] = useState<string[]>(initialSources ?? []);
   const [suggested, setSuggested] = useState<{ label: string; path: string }[]>([]);
@@ -129,6 +149,19 @@ export default function Wizard({
   useEffect(() => {
     if (step === 2 && drives === null) loadDrives();
   }, [step]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Mode raccourci : le disque de la dernière sauvegarde est déjà choisi, s'il est branché
+  // et que ce n'est pas celui de l'ordinateur.
+  useEffect(() => {
+    if (!shortcut || !lastDestRoot || dest || !drives) return;
+    const same = drives.find((d) => !d.system && d.root.toLowerCase() === lastDestRoot.toLowerCase());
+    if (same) setDest({ type: "drive", root: same.root });
+  }, [drives]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // En mode raccourci, la fréquence garde sa valeur par défaut sauf si on la modifie.
+  const skipFrequency = shortcut && !editingFrequency;
+  const goNext = () => setStep(step === 2 && skipFrequency ? 4 : step + 1);
+  const goBack = () => setStep(step === 4 && skipFrequency ? 2 : step - 1);
 
   const finalName = (nameTouched ? name : defaultName(sources, suggested)).trim();
   const repoDir = useMemo(() => {
@@ -451,7 +484,23 @@ export default function Wizard({
                 <dt>Destination</dt>
                 <dd title={repoDir}>{repoDir}</dd>
                 <dt>Fréquence</dt>
-                <dd>{when === "once" ? "Une seule fois" : describeSchedule(schedule)}</dd>
+                <dd>
+                  {when === "once" ? "Une seule fois" : describeSchedule(schedule)}
+                  {skipFrequency && (
+                    <>
+                      {" "}
+                      <button
+                        className="link"
+                        onClick={() => {
+                          setEditingFrequency(true);
+                          setStep(3);
+                        }}
+                      >
+                        Modifier
+                      </button>
+                    </>
+                  )}
+                </dd>
               </dl>
 
               {isSimple && (
@@ -475,8 +524,8 @@ export default function Wizard({
         </div>
 
         <footer className="wizard-foot">
-          {step > 0 ? (
-            <button onClick={() => setStep(step - 1)} disabled={busy}>Retour</button>
+          {step > 0 && !(shortcut && step === 2) ? (
+            <button onClick={goBack} disabled={busy}>Retour</button>
           ) : (
             <span />
           )}
@@ -486,7 +535,7 @@ export default function Wizard({
                 {busy ? "Création…" : createLabel}
               </button>
             ) : (
-              <button className="primary" disabled={!stepValid[step]} onClick={() => setStep(step + 1)}>
+              <button className="primary" disabled={!stepValid[step]} onClick={goNext}>
                 Continuer
               </button>
             ))}

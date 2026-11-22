@@ -443,7 +443,7 @@ function App() {
   const [kopiaError, setKopiaError] = useState<string | null>(null);
   const [jobs, setJobs] = useState<Job[] | null>(null);
   const [view, setView] = useState<View>("home");
-  const [wizard, setWizard] = useState<{ kind: JobKind | null; sources?: string[] } | null>(null);
+  const [wizard, setWizard] = useState<{ kind: JobKind | null; sources?: string[]; quick?: boolean } | null>(null);
   const [recoverJob, setRecoverJob] = useState<string | null>(null);
   const [running, setRunning] = useState<string[]>([]);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -463,7 +463,16 @@ function App() {
       .catch(() => setCoverage([]));
   }, []);
 
-  const addFolders = (sources: string[]) => setWizard({ kind: null, sources });
+  // Avec un type (boutons Sauvegarder / Copier d'une ligne) : assistant raccourci, qui
+  // saute le type, le contenu et la fréquence. Sans type : l'assistant le demande.
+  const addFolders = (sources: string[], kind?: JobKind) =>
+    setWizard({ kind: kind ?? null, sources, quick: kind !== undefined });
+
+  // Disque de la dernière sauvegarde créée : proposé d'office aux suivantes.
+  const lastDestRoot = [...(jobs ?? [])]
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .map((j) => /^[A-Za-z]:[\\/]/.exec(j.repoDir)?.[0].replace("/", "\\"))
+    .find(Boolean);
 
   useEffect(() => {
     invoke<string>("kopia_status")
@@ -625,6 +634,8 @@ function App() {
         <Wizard
           initialKind={wizard.kind}
           initialSources={wizard.sources}
+          quick={wizard.quick}
+          lastDestRoot={lastDestRoot}
           onClose={() => setWizard(null)}
           onCreated={(job, now) => {
             setWizard(null);

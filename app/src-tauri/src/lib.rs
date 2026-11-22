@@ -1,4 +1,5 @@
 pub mod alerts;
+pub mod browse;
 pub mod coverage;
 pub mod drives;
 pub mod engine;
@@ -412,34 +413,80 @@ fn personal_folders() -> Vec<Suggested> {
     .collect()
 }
 
+/// Les plans tels que la vue « Mon ordinateur » les évalue (état de santé compris).
+fn plan_infos(store: &Store) -> Result<Vec<coverage::PlanInfo>, String> {
+    let now = now_secs();
+    Ok(store
+        .load_jobs()?
+        .into_iter()
+        .map(|job| {
+            let v = view(store, job, now);
+            let failed = v.last_run.as_ref().is_some_and(|r| !r.ok);
+            coverage::PlanInfo {
+                id: v.job.id.clone(),
+                name: v.job.name.clone(),
+                kind: v.job.kind,
+                automatic: v.job.schedule.is_automatic(),
+                healthy: v.overdue.is_none() && !failed && v.scheduled,
+                last_success: v.last_run.as_ref().and_then(|r| r.last_success),
+                sources: v.job.sources,
+            }
+        })
+        .collect())
+}
+
 /// Ce qui est sauvegardé ou non sur cet ordinateur, dossier par dossier.
 #[tauri::command]
 async fn coverage_list() -> Result<Vec<coverage::Entry>, String> {
     blocking(|| {
-        let store = Store::default_location()?;
-        let now = now_secs();
-        let plans: Vec<coverage::PlanInfo> = store
-            .load_jobs()?
-            .into_iter()
-            .map(|job| {
-                let v = view(&store, job, now);
-                let failed = v.last_run.as_ref().is_some_and(|r| !r.ok);
-                coverage::PlanInfo {
-                    id: v.job.id.clone(),
-                    name: v.job.name.clone(),
-                    kind: v.job.kind,
-                    automatic: v.job.schedule.is_automatic(),
-                    healthy: v.overdue.is_none() && !failed && v.scheduled,
-                    last_success: v.last_run.as_ref().and_then(|r| r.last_success),
-                    sources: v.job.sources,
-                }
-            })
-            .collect();
+        let plans = plan_infos(&Store::default_location()?)?;
         let personal: Vec<(String, String)> = personal_folders()
             .into_iter()
             .map(|s| (s.label.to_string(), s.path))
             .collect();
         Ok(coverage::evaluate(&personal, &plans))
+    })
+    .await
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ChildFolder {
+    name: String,
+    path: String,
+    has_children: bool,
+    entry: coverage::Entry,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ChildFolders {
+    folders: Vec<ChildFolder>,
+    loose_files: usize,
+    truncated: bool,
+}
+
+/// Sous-dossiers d'un dossier (un niveau), chacun avec son état de sauvegarde : ce que
+/// l'arbre de « Mon ordinateur » charge quand on déplie une ligne.
+#[tauri::command]
+async fn folder_children(path: String) -> Result<ChildFolders, String> {
+    blocking(move || {
+        let listing = browse::list_subfolders(Path::new(&path))?;
+        let plans = plan_infos(&Store::default_location()?)?;
+        Ok(ChildFolders {
+            folders: listing
+                .folders
+                .into_iter()
+                .map(|f| ChildFolder {
+                    entry: coverage::entry_for(None, &f.path, false, &plans),
+                    name: f.name,
+                    path: f.path,
+                    has_children: f.has_children,
+                })
+                .collect(),
+            loose_files: listing.loose_files,
+            truncated: listing.truncated,
+        })
     })
     .await
 }
@@ -570,6 +617,7 @@ pub fn run() {
             drives_list,
             suggested_folders,
             coverage_list,
+            folder_children,
             settings_get,
             settings_set_notifications,
             notification_test,
