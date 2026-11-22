@@ -54,6 +54,8 @@ pub fn windows_task_xml(exe: &str, job_id: &str, schedule: &Schedule) -> Result<
             "<ScheduleByWeek><DaysOfWeek><{}/></DaysOfWeek><WeeksInterval>1</WeeksInterval></ScheduleByWeek>",
             WINDOWS_DAYS[usize::from(*day).min(6)]
         ),
+        // Déjà refusé par hour_minute() : un plan manuel n'a pas de tâche.
+        Schedule::Manual => unreachable!(),
     };
     Ok(format!(
         r#"<?xml version="1.0" encoding="UTF-16"?>
@@ -104,6 +106,7 @@ pub fn launchd_plist(exe: &str, job_id: &str, schedule: &Schedule) -> Result<Str
             "\n    <key>Weekday</key><integer>{}</integer>",
             (u32::from(*day) + 1) % 7
         ),
+        Schedule::Manual => unreachable!("refusé par hour_minute()"),
     };
     Ok(format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -401,6 +404,8 @@ mod tests {
     #[test]
     fn invalid_time_is_rejected() {
         assert!(windows_task_xml("a", "x", &Schedule::Daily { time: "25:00".into() }).is_err());
+        assert!(windows_task_xml("a", "x", &Schedule::Manual).is_err(), "pas de tâche pour un plan manuel");
+        assert!(launchd_plist("a", "x", &Schedule::Manual).is_err());
         assert!(launchd_plist("a", "x", &Schedule::Daily { time: "bad".into() }).is_err());
     }
 

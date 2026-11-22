@@ -47,6 +47,15 @@ Une sauvegarde Kopia n'est **pas** lisible dans l'Explorateur (blocs dédupliqu�
 - **Historique « Mes exports »** (fait, `exports.json`) : chaque export réussi (depuis un plan ou un disque) est enregistré avec le dossier créé, la version d'origine, le nombre de fichiers et la taille réels. On peut ouvrir le dossier ou retirer la ligne ; jamais de suppression de fichiers. Un dossier déplacé est signalé.
 - Pas encore : restaurer à l'emplacement d'origine, ou choisir des fichiers précis dans une version (aujourd'hui on exporte toute la version).
 
+### Interface : tableau de bord (fait)
+Retour d'essai : l'ancienne interface (formulaire long, cartes de texte) était peu lisible. Elle est remplacée par :
+- **Barre latérale** : Tableau de bord, Récupérer, Réglages (pastille rouge si une sauvegarde demande l'attention). Repliée en icônes sous 820 px.
+- **Tableau de bord**, le plus important en haut : un bandeau d'état (« Tes fichiers sont protégés », « Bientôt protégé », « N sauvegardes demandent ton attention » avec bouton Relancer, ou « Aucune sauvegarde automatique »), trois indicateurs (nombre de sauvegardes, dernière réussite des sauvegardes automatiques, prochaine exécution), puis une tuile par plan (état en couleur, dernière et prochaine exécution en langage courant, contenu, destination, actions Sauvegarder/Copier, Récupérer/Ouvrir, Supprimer). Plans à problème d'abord.
+- **Assistant de création en 5 étapes** (Type, Contenu, Destination, Fréquence, Confirmation) : dossiers personnels proposés en un clic (`suggested_folders`, suit la redirection OneDrive), taille estimée (`sources_size`), **choix d'un disque** plutôt que d'un chemin (`drives.rs` : lettre, nom, espace libre ; externes d'abord, disque système signalé), dossier créé automatiquement (`<disque>\Sauvegardes\<nom>` ou `<disque>\Copies\<nom>`), refus d'une copie trop grosse pour le disque (simple avertissement pour une sauvegarde sécurisée, compressée), indicateur de robustesse du mot de passe et case « j'ai noté ce mot de passe » obligatoire, première exécution lancée tout de suite par défaut.
+- **Plans manuels** (`Schedule::Manual`, « Une seule fois, maintenant ») : pour une copie ou une sauvegarde ponctuelle. Aucune tâche planifiée, aucune surveillance, aucune alerte (l'utilisateur voit le résultat) ; le plan reste sur le tableau de bord pour être refait d'un clic ou supprimé.
+- Vérifié dans un navigateur avec des données fictives (clair, sombre, fenêtre étroite) ; pas encore dans la vraie fenêtre Tauri.
+- Vocabulaire : « Sauvegarde sécurisée » (Kopia) et « Copie de fichiers » (miroir) dans l'interface ; `protected`/`simple` dans le code.
+
 ### Mots de passe : un seul endroit
 Le mot de passe d'un plan n'existe que dans le trousseau de l'OS, sous notre contrôle. Kopia, lui, enregistre par défaut le mot de passe dans le Gestionnaire d'identifiants (constaté lors de tests) : toutes les commandes `repository create|connect` passent donc `--no-persist-credentials`, et un test le garantit. Le mot de passe est fourni à Kopia à chaque appel par variable d'environnement.
 
@@ -72,7 +81,7 @@ Plan de type `simple` : pas de Kopia, pas de mot de passe, pas de trousseau. Mê
 - Garde-fous : refus d'un dossier de destination déjà rempli, d'une destination qui n'est pas celle du plan (disque remplacé), d'une source illisible ou vidée alors que la copie contient des fichiers. Jamais de corbeille sous un dossier source qu'on n'a pas pu lire entièrement. Destination absente = échec, jamais de création.
 - Ignorés sans faire échouer le plan : fichiers ouverts ailleurs (réessayés au passage suivant), fichiers OneDrive « en ligne seulement » (jamais téléchargés), raccourcis/liens. Disque plein : arrêt immédiat.
 - Limite assumée : un fichier modifié est **remplacé** (seuls les fichiers supprimés sont gardés), donc un fichier chiffré par un rançongiciel finit dans la copie. D'où l'avertissement dans l'interface et le conseil de la doubler d'une sauvegarde protégée.
-- Estimation de la taille de la première copie affichée à la création. Pas encore : vérification de l'espace libre, barre de progression, chemins très longs non testés.
+- Estimation de la taille de la première copie et comparaison à l'espace libre du disque choisi à la création. Pas encore : barre de progression, chemins très longs non testés.
 
 ### destinations
 - **Hors ligne** : disque externe, clé USB, NAS (chemin ou partage réseau). Détection de branchement du disque.

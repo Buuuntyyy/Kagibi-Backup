@@ -13,8 +13,10 @@
     "windows": [
       {
         "title": "Sauvegarde",
-        "width": 900,
-        "height": 700
+        "width": 1040,
+        "height": 740,
+        "minWidth": 640,
+        "minHeight": 520
       }
     ],
     "security": {

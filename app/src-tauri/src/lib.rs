@@ -1,4 +1,5 @@
 pub mod alerts;
+pub mod drives;
 pub mod engine;
 pub mod export;
 pub mod mirror;
@@ -73,7 +74,8 @@ struct JobView {
 fn view(store: &Store, job: Job, now: u64) -> JobView {
     let last_run = store.load_status(&job.id);
     let overdue = overdue_message(&job, last_run.as_ref(), now);
-    let scheduled = scheduler::is_installed(&job.id);
+    // Un plan manuel n'a pas de tâche : rien n'a « disparu ».
+    let scheduled = !job.schedule.is_automatic() || scheduler::is_installed(&job.id);
     JobView { job, last_run, overdue, scheduled }
 }
 
@@ -111,6 +113,11 @@ async fn jobs_list() -> Result<Vec<JobView>, String> {
     .await
 }
 
+/// La surveillance (alertes hors de la fenêtre) ne sert qu'aux plans qui se lancent seuls.
+fn has_automatic(jobs: &[Job]) -> bool {
+    jobs.iter().any(|j| j.schedule.is_automatic())
+}
+
 /// Une fois par lancement de l'application, remet les tâches planifiées d'aplomb :
 /// - la surveillance (alertes hors de la fenêtre) est recréée si elle manque ;
 /// - les tâches des plans qui existent encore sont repointées vers CETTE application, ce
@@ -122,13 +129,13 @@ async fn jobs_list() -> Result<Vec<JobView>, String> {
 fn refresh_schedules_once(jobs: &[Job]) {
     use std::sync::atomic::{AtomicBool, Ordering};
     static DONE: AtomicBool = AtomicBool::new(false);
-    if jobs.is_empty() || DONE.swap(true, Ordering::Relaxed) {
+    if !has_automatic(jobs) || DONE.swap(true, Ordering::Relaxed) {
         return;
     }
     let Ok(exe) = std::env::current_exe() else { return };
     let _ = scheduler::install_watchdog(&exe);
     for job in jobs {
-        if scheduler::is_installed(&job.id) {
+        if job.schedule.is_automatic() && scheduler::is_installed(&job.id) {
             let _ = scheduler::install(&exe, job);
         }
     }
@@ -171,17 +178,22 @@ async fn job_create(new: NewJob) -> Result<JobView, String> {
             }
         }
 
-        let exe = std::env::current_exe()
-            .map_err(|e| format!("Chemin de l'application introuvable : {e}"))?;
-        if let Err(e) = scheduler::install(&exe, &job) {
-            undo_setup(&job);
-            return Err(e);
+        // Un plan manuel n'a ni tâche planifiée ni surveillance.
+        if job.schedule.is_automatic() {
+            let exe = std::env::current_exe()
+                .map_err(|e| format!("Chemin de l'application introuvable : {e}"))?;
+            if let Err(e) = scheduler::install(&exe, &job) {
+                undo_setup(&job);
+                return Err(e);
+            }
+            // Surveillance commune à tous les plans (alertes hors de la fenêtre), best effort.
+            let _ = scheduler::install_watchdog(&exe);
         }
-        // Surveillance commune à tous les plans (alertes hors de la fenêtre), best effort.
-        let _ = scheduler::install_watchdog(&exe);
         jobs.push(job.clone());
         if let Err(e) = store.save_jobs(&jobs) {
-            let _ = scheduler::uninstall(&job.id);
+            if job.schedule.is_automatic() {
+                let _ = scheduler::uninstall(&job.id);
+            }
             undo_setup(&job);
             return Err(e);
         }
@@ -206,8 +218,8 @@ async fn job_delete(job_id: String) -> Result<(), String> {
         scheduler::uninstall(&job_id)?;
         jobs.retain(|j| j.id != job_id);
         store.save_jobs(&jobs)?;
-        // Plus aucun plan : la surveillance n'a plus rien à surveiller.
-        if jobs.is_empty() {
+        // Plus aucun plan automatique : la surveillance n'a plus rien à surveiller.
+        if !has_automatic(&jobs) {
             let _ = scheduler::uninstall_watchdog();
         }
         // Mot de passe (sauvegarde protégée) ou marque de destination (copie simple).
@@ -333,10 +345,43 @@ async fn notification_test() -> Result<(), String> {
     .await
 }
 
-/// Taille de ce qu'une première copie représenterait (fichiers lus seulement par leur
-/// taille, rien n'est copié).
+/// Disques utilisables comme destination.
 #[tauri::command]
-async fn simple_preview(sources: Vec<String>) -> Result<mirror::Scan, String> {
+async fn drives_list() -> Result<Vec<drives::Drive>, String> {
+    blocking(|| Ok(drives::list())).await
+}
+
+/// Dossier personnel proposé en un clic à la création d'une sauvegarde.
+#[derive(Serialize)]
+struct Suggested {
+    label: &'static str,
+    path: String,
+}
+
+/// Dossiers personnels habituels qui existent sur cet ordinateur (suit leur
+/// redirection éventuelle, vers OneDrive par exemple).
+#[tauri::command]
+fn suggested_folders() -> Vec<Suggested> {
+    [
+        ("Documents", dirs::document_dir()),
+        ("Images", dirs::picture_dir()),
+        ("Bureau", dirs::desktop_dir()),
+        ("Musique", dirs::audio_dir()),
+        ("Vidéos", dirs::video_dir()),
+        ("Téléchargements", dirs::download_dir()),
+    ]
+    .into_iter()
+    .filter_map(|(label, dir)| {
+        let dir = dir.filter(|d| d.is_dir())?;
+        Some(Suggested { label, path: dir.to_string_lossy().into_owned() })
+    })
+    .collect()
+}
+
+/// Taille de ce que la première sauvegarde représenterait (fichiers lus seulement par
+/// leur taille, rien n'est copié).
+#[tauri::command]
+async fn sources_size(sources: Vec<String>) -> Result<mirror::Scan, String> {
     blocking(move || {
         let mut total = mirror::Scan::default();
         for s in &sources {
@@ -454,7 +499,9 @@ pub fn run() {
             job_run_now,
             job_snapshots,
             job_export,
-            simple_preview,
+            sources_size,
+            drives_list,
+            suggested_folders,
             settings_get,
             settings_set_notifications,
             notification_test,

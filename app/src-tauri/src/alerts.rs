@@ -68,6 +68,11 @@ pub fn evaluate(
 ) -> Vec<Alert> {
     let mut alerts = Vec::new();
     for job in jobs {
+        // Un plan manuel ne se lance que devant l'utilisateur, qui voit le résultat : ni
+        // retard, ni échec, ni planification à surveiller.
+        if !job.schedule.is_automatic() {
+            continue;
+        }
         let st = status(&job.id);
         let mut push = |kind: AlertKind, message: String| {
             alerts.push(Alert {
@@ -262,6 +267,16 @@ mod tests {
         assert!(alerts[0].message.contains("5 jours"), "{}", alerts[0].message);
         assert!(alerts[0].message.contains("disque absent"), "{}", alerts[0].message);
         assert!(alerts[1].message.contains("disque absent"));
+    }
+
+    #[test]
+    fn manual_plans_never_raise_alerts() {
+        let now = 100 * DAY;
+        let mut manual = job("m", "Copie unique", 0);
+        manual.schedule = Schedule::Manual;
+        let failed = |_: &str| Some(status(false, None));
+        let no_task = |_: &str| false;
+        assert!(evaluate(&[manual], &failed, &no_task, now).is_empty());
     }
 
     fn temp_store(label: &str) -> (Store, std::path::PathBuf) {

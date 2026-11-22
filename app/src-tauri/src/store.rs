@@ -67,6 +67,10 @@ pub enum Schedule {
     Daily { time: String },
     /// Chaque semaine, `day` : 0 = lundi … 6 = dimanche.
     Weekly { day: u8, time: String },
+    /// Aucune planification : le plan ne se lance que quand l'utilisateur le demande
+    /// (copie ou sauvegarde unique, refaisable à la main). Pas de tâche système, pas
+    /// d'alerte de retard.
+    Manual,
 }
 
 fn parse_hhmm(s: &str) -> Result<(u8, u8), String> {
@@ -86,10 +90,19 @@ impl Schedule {
     pub fn hour_minute(&self) -> Result<(u8, u8), String> {
         match self {
             Schedule::Daily { time } | Schedule::Weekly { time, .. } => parse_hhmm(time),
+            Schedule::Manual => Err("Ce plan n'a pas de planification.".to_string()),
         }
     }
 
+    /// Vrai si le plan se lance tout seul (tâche planifiée du système).
+    pub fn is_automatic(&self) -> bool {
+        !matches!(self, Schedule::Manual)
+    }
+
     pub fn validate(&self) -> Result<(), String> {
+        if !self.is_automatic() {
+            return Ok(());
+        }
         self.hour_minute()?;
         if let Schedule::Weekly { day, .. } = self {
             if *day > 6 {
@@ -101,10 +114,12 @@ impl Schedule {
 
     /// Délai sans sauvegarde réussie au-delà duquel on alerte : une exécution manquée
     /// est tolérée (ordinateur éteint un jour), pas deux.
-    fn grace_secs(&self) -> u64 {
+    /// Aucun délai pour un plan manuel : il n'est jamais « en retard ».
+    fn grace_secs(&self) -> Option<u64> {
         match self {
-            Schedule::Daily { .. } => 2 * DAY,
-            Schedule::Weekly { .. } => 9 * DAY,
+            Schedule::Daily { .. } => Some(2 * DAY),
+            Schedule::Weekly { .. } => Some(9 * DAY),
+            Schedule::Manual => None,
         }
     }
 }
@@ -149,10 +164,11 @@ pub struct RunStatus {
 
 /// Message d'alerte si le plan n'a pas de sauvegarde réussie assez récente.
 pub fn overdue_message(job: &Job, status: Option<&RunStatus>, now: u64) -> Option<String> {
+    let grace = job.schedule.grace_secs()?;
     let last_success = status.and_then(|s| s.last_success);
     let reference = last_success.unwrap_or(job.created_at);
     let age = now.saturating_sub(reference);
-    if age <= job.schedule.grace_secs() {
+    if age <= grace {
         return None;
     }
     let days = age / DAY;
@@ -410,6 +426,21 @@ mod tests {
         assert_eq!(json, r#"{"kind":"weekly","day":2,"time":"08:30"}"#);
         let back: Schedule = serde_json::from_str(r#"{"kind":"daily","time":"12:00"}"#).unwrap();
         assert_eq!(back, daily());
+        assert_eq!(serde_json::to_string(&Schedule::Manual).unwrap(), r#"{"kind":"manual"}"#);
+        let manual: Schedule = serde_json::from_str(r#"{"kind":"manual"}"#).unwrap();
+        assert_eq!(manual, Schedule::Manual);
+    }
+
+    #[test]
+    fn manual_plans_are_valid_and_never_overdue() {
+        assert!(Schedule::Manual.validate().is_ok());
+        assert!(!Schedule::Manual.is_automatic());
+        assert!(daily().is_automatic());
+        assert!(Schedule::Manual.hour_minute().is_err(), "aucune tâche système à créer");
+        let now = 1000 * DAY;
+        let failed = RunStatus { at: now, ok: false, message: "x".into(), last_success: None };
+        assert!(overdue_message(&job(Schedule::Manual, 0), None, now).is_none());
+        assert!(overdue_message(&job(Schedule::Manual, 0), Some(&failed), now).is_none());
     }
 
     #[test]
