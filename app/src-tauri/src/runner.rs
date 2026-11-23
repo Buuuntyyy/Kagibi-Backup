@@ -5,6 +5,7 @@
 //! affiche et que l'alerte de sauvegarde manquante utilise.
 
 use crate::engine::Kopia;
+use crate::exclusions;
 use crate::mirror;
 use crate::secrets;
 use crate::store::{now_secs, path_is_inside, Job, JobKind, RunStatus, Schedule, Store};
@@ -96,6 +97,11 @@ fn execute_protected(
     // Jamais de création ici : une exécution planifiée ne doit pas fabriquer un nouveau
     // dépôt dans un dossier qui n'en est pas un.
     kopia.ensure_repo(repo, password, false)?;
+    // Dépendances et caches : jamais sauvegardés (voir `exclusions`). Un échec ici
+    // n'empêche pas la sauvegarde, qui serait seulement plus lourde.
+    if let Err(e) = kopia.ensure_ignore_rules(password, &exclusions::kopia_ignore_rules()) {
+        eprintln!("Règles d'exclusion non appliquées : {e}");
+    }
 
     let mut done = 0;
     let mut errors = Vec::new();

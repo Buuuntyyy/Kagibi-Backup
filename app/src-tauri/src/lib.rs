@@ -3,6 +3,7 @@ pub mod browse;
 pub mod coverage;
 pub mod drives;
 pub mod engine;
+pub mod exclusions;
 pub mod export;
 pub mod mirror;
 pub mod notify;
@@ -499,7 +500,7 @@ async fn sources_size(sources: Vec<String>) -> Result<mirror::Scan, String> {
     blocking(move || {
         let mut total = mirror::Scan::default();
         for s in &sources {
-            let scan = mirror::scan(Path::new(s));
+            let scan = mirror::scan_backed_up(Path::new(s));
             total.files += scan.files;
             total.bytes += scan.bytes;
         }

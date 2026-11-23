@@ -250,6 +250,41 @@ impl Kopia {
         }
     }
 
+    /// Règles d'exclusion de la politique globale du dépôt (valable pour tous ses dossiers).
+    pub fn global_ignore_rules(&self, password: &str) -> Result<Vec<String>, String> {
+        #[derive(Deserialize, Default)]
+        struct Files {
+            #[serde(default)]
+            ignore: Vec<String>,
+        }
+        #[derive(Deserialize)]
+        struct Policy {
+            #[serde(default)]
+            files: Files,
+        }
+        let out = self
+            .run(password, &["policy", "show", "--global", "--json"])
+            .map(Self::stdout)?;
+        let policy: Policy = serde_json::from_str(&out)
+            .map_err(|e| format!("Réponse de Kopia illisible : {e}"))?;
+        Ok(policy.files.ignore)
+    }
+
+    /// Ajoute à la politique globale du dépôt les règles d'exclusion qui manquent. Ne
+    /// touche pas au dépôt quand elles y sont déjà, ni aux règles ajoutées par ailleurs.
+    pub fn ensure_ignore_rules(&self, password: &str, rules: &[String]) -> Result<(), String> {
+        let present = self.global_ignore_rules(password)?;
+        let missing: Vec<&String> = rules.iter().filter(|r| !present.contains(r)).collect();
+        if missing.is_empty() {
+            return Ok(());
+        }
+        let mut args = vec!["policy", "set", "--global"];
+        for rule in &missing {
+            args.extend(["--add-ignore", rule.as_str()]);
+        }
+        self.run(password, &args).map(|_| ())
+    }
+
     /// Lance une sauvegarde d'un dossier.
     pub fn snapshot_create(&self, source: &Path, password: &str) -> Result<(), String> {
         let src = source.to_string_lossy();

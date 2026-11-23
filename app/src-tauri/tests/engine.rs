@@ -69,3 +69,48 @@ fn full_cycle_with_reconnect() {
 
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn dependencies_and_caches_are_left_out() {
+    let Some(binary) = Kopia::locate() else {
+        eprintln!("Kopia introuvable : test ignoré");
+        return;
+    };
+    let root = unique_dir("exclusions");
+    let (src, repo, out) = (root.join("src"), root.join("repo"), root.join("out"));
+    let file = |rel: &str, content: &str| {
+        let p = src.join(rel);
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(p, content).unwrap();
+    };
+    file("projet/index.js", "code");
+    file("projet/node_modules/paquet/x.js", "dépendance");
+    file("projet/web/node_modules/y.js", "dépendance");
+    file("projet/node_modules.txt", "un fichier, pas un dossier");
+    file("projet/target/CACHEDIR.TAG", "Signature: 8a477f597d28d172789f06886806bc55");
+    file("projet/target/debug/app.exe", "compilé");
+    file("Photos/build/plan.txt", "nom générique : gardé");
+    let pw = "mot-de-passe-de-test";
+
+    let kopia = Kopia::new(&binary, root.join("k.config"));
+    kopia.ensure_repo(&repo, pw, true).unwrap();
+    let rules = app_lib::exclusions::kopia_ignore_rules();
+    kopia.ensure_ignore_rules(pw, &rules).unwrap();
+    // Deuxième passage (chaque sauvegarde le fait) : rien en double.
+    kopia.ensure_ignore_rules(pw, &rules).unwrap();
+    let present = kopia.global_ignore_rules(pw).unwrap();
+    assert_eq!(present.iter().filter(|r| *r == "node_modules/").count(), 1);
+    assert!(rules.iter().all(|r| present.contains(r)));
+
+    kopia.snapshot_create(&src, pw).unwrap();
+    let snap = kopia.snapshot_list(pw).unwrap().pop().unwrap();
+    kopia.restore(&snap.id, &out, pw).unwrap();
+    assert!(out.join("projet/index.js").is_file());
+    assert!(out.join("projet/node_modules.txt").is_file());
+    assert!(out.join("Photos/build/plan.txt").is_file());
+    assert!(!out.join("projet/node_modules").exists());
+    assert!(!out.join("projet/web/node_modules").exists());
+    assert!(!out.join("projet/target/debug").exists(), "cache marqué : contenu laissé de côté");
+
+    let _ = fs::remove_dir_all(&root);
+}

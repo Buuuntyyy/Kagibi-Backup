@@ -378,6 +378,34 @@ fn scan_counts_files_and_bytes() {
 }
 
 #[test]
+fn dependencies_and_caches_are_not_copied() {
+    let s = Setup::new("excl");
+    write(&s.src.join("projet").join("node_modules").join("p").join("x.js"), "dépendance");
+    write(&s.src.join("projet").join("target").join("CACHEDIR.TAG"), "Signature: 8a477f597d28d172789f06886806bc55");
+    write(&s.src.join("projet").join("target").join("app.exe"), "compilé");
+    write(&s.src.join("projet").join("build").join("plan.txt"), "nom générique : gardé");
+    s.init();
+
+    // Une copie faite avant la règle : elle doit rester en place, pas partir à la corbeille.
+    write(&s.copy().join("projet").join("node_modules").join("ancien.js"), "déjà copié");
+
+    let report = s.run();
+    assert_eq!(report.error_count, 0, "{:?}", report.errors);
+    assert_eq!(report.excluded_dirs, 2);
+    assert_eq!(report.trashed, 0);
+    assert!(report.summary().contains("2 dossier(s) de dépendances ou de cache ignoré(s)"));
+    let copy = s.copy().join("projet");
+    assert!(copy.join("build").join("plan.txt").is_file());
+    assert!(!copy.join("node_modules").join("p").exists());
+    assert!(!copy.join("target").exists());
+    assert!(copy.join("node_modules").join("ancien.js").is_file());
+
+    // L'estimation annoncée avant la création compte la même chose que la copie.
+    assert_eq!(mirror::scan_backed_up(&s.src).files, 4);
+    assert_eq!(mirror::scan(&s.src).files, 7);
+}
+
+#[test]
 fn plan_status_is_recorded_like_any_other_plan() {
     let s = Setup::new("status");
     let store = Store::new(s.root.join("data"));

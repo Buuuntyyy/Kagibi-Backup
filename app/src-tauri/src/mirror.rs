@@ -22,6 +22,7 @@
 //! - un fichier modifié est **remplacé** (pas de versions) : un fichier abîmé ou chiffré
 //!   par un rançongiciel finit donc aussi dans la copie. C'est la limite de ce mode.
 
+use crate::exclusions;
 use crate::export::{sanitize, source_name};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -51,6 +52,8 @@ pub struct Report {
     /// Fichiers disponibles seulement en ligne (OneDrive…) : jamais téléchargés par la copie.
     pub ignored_cloud: u64,
     pub skipped_links: u64,
+    /// Dossiers de dépendances ou de caches laissés de côté (voir `exclusions`).
+    pub excluded_dirs: u64,
     pub errors: Vec<String>,
     pub error_count: u64,
 }
@@ -82,6 +85,12 @@ impl Report {
         }
         if self.skipped_links > 0 {
             s.push_str(&format!(" {} raccourci(s) ignoré(s).", self.skipped_links));
+        }
+        if self.excluded_dirs > 0 {
+            s.push_str(&format!(
+                " {} dossier(s) de dépendances ou de cache ignoré(s).",
+                self.excluded_dirs
+            ));
         }
         s
     }
@@ -422,7 +431,11 @@ fn sync_dir(ctx: &mut Ctx, src: &Path, dst: &Path, rel: &Path) -> Result<(), Str
             continue;
         }
         let (child_src, child_dst, child_rel) = (entry.path(), dst.join(&name), rel.join(&name));
-        if file_type.is_dir() {
+        if file_type.is_dir() && exclusions::skip_dir(&child_src, &name) {
+            // Déjà compté comme présent : une copie faite avant cette règle reste en place,
+            // on ne supprime rien à cause d'un changement de règle.
+            ctx.report.excluded_dirs += 1;
+        } else if file_type.is_dir() {
             sync_dir(ctx, &child_src, &child_dst, &child_rel)?;
         } else if file_type.is_file() {
             sync_file(ctx, &child_src, &child_dst, &child_rel)?;
@@ -541,9 +554,18 @@ pub struct Scan {
     pub bytes: u64,
 }
 
-/// Compte les fichiers et leur taille totale (sans les lire), pour annoncer à
-/// l'utilisateur ce que la première copie va représenter.
+/// Compte les fichiers et leur taille totale (sans les lire), tous compris.
 pub fn scan(path: &Path) -> Scan {
+    scan_filtered(path, false)
+}
+
+/// Comme [`scan`], sans les dossiers que la sauvegarde laisse de côté : ce que la
+/// première sauvegarde ou copie va réellement représenter.
+pub fn scan_backed_up(path: &Path) -> Scan {
+    scan_filtered(path, true)
+}
+
+fn scan_filtered(path: &Path, skip_excluded: bool) -> Scan {
     let mut total = Scan::default();
     let mut stack = vec![path.to_path_buf()];
     while let Some(dir) = stack.pop() {
@@ -554,7 +576,10 @@ pub fn scan(path: &Path) -> Scan {
                 continue;
             }
             if ft.is_dir() {
-                stack.push(entry.path());
+                let path = entry.path();
+                if !(skip_excluded && exclusions::skip_dir(&path, &entry.file_name())) {
+                    stack.push(path);
+                }
             } else if ft.is_file() {
                 if let Ok(m) = entry.metadata() {
                     if !is_cloud_only(&m) {

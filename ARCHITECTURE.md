@@ -79,6 +79,12 @@ Principe : **proposer, jamais imposer**. L'utilisateur voit des catégories avec
 - **Signaux** : emplacement connu, type de fichier créé par l'utilisateur, date de modification récente, non reproductible (un document ne se retélécharge pas, un exécutable oui).
 - Analyse en parallèle (liste de fichiers sans lire leur contenu), avec estimation de taille et de durée affichée avant de lancer.
 
+**Fait : dépendances et caches exclus d'office (`exclusions.rs`).** Constat sur un vrai Bureau de développeur : 237 000 fichiers, dont 177 000 dans des `node_modules`. La première sauvegarde faisait tourner Windows Defender à plein, car il analyse chaque fichier lu par Kopia puis chaque bloc écrit. Règles, les mêmes pour les deux modes :
+- dossiers portant un nom propre à un outil (`node_modules`, `__pycache__`, `.venv`, `.next`, `.gradle`…), à toute profondeur, casse comprise. Jamais de nom générique (`build`, `dist`, `target`, `cache`) : un dossier de l'utilisateur pourrait s'appeler ainsi ;
+- dossiers contenant un `CACHEDIR.TAG` valide (`target` de Cargo, entre autres). Kopia le fait déjà par défaut, la copie simple aussi désormais.
+
+Sauvegarde protégée : règles ajoutées à la politique globale du dépôt avant chaque sauvegarde, seulement celles qui manquent (pas d'écriture inutile dans le dépôt). Un échec n'empêche pas la sauvegarde. Les versions faites avant la règle gardent ces dossiers jusqu'à leur expiration. Copie simple : un dossier exclu compte comme présent, donc une copie faite avant la règle reste en place au lieu de partir à la corbeille. L'estimation de taille de l'assistant applique les mêmes règles. Pas encore : exclusions choisies par l'utilisateur.
+
 ### mirror : copie simple (fait, `mirror.rs`)
 Plan de type `simple` : pas de Kopia, pas de mot de passe, pas de trousseau. Même planification, mêmes statuts et même alerte que les plans protégés.
 - Destination : un dossier par source (`Documents/`, `Photos/`…) + `_copie-simple/` (marque d'appartenance au plan, corbeille).

@@ -313,6 +313,12 @@ export default function Wizard({
                     ? `${sources.length} dossier${sources.length > 1 ? "s" : ""} · ${size.files.toLocaleString("fr-FR")} fichiers · ${formatSize(size.bytes)}`
                     : `${sources.length} dossier${sources.length > 1 ? "s" : ""} · calcul de la taille…`}
               </div>
+              {sources.length > 0 && (
+                <p className="hint">
+                  Les dossiers que les logiciels de programmation recréent tout seuls
+                  (node_modules, caches…) ne sont pas {isSimple ? "copiés" : "sauvegardés"}.
+                </p>
+              )}
             </>
           )}
 
