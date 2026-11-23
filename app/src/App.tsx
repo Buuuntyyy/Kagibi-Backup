@@ -6,6 +6,7 @@ import "./App.css";
 import Wizard from "./Wizard";
 import Recover from "./Recover";
 import Computer from "./Computer";
+import Help from "./Help";
 import {
   Health,
   Job,
@@ -32,6 +33,7 @@ import {
   IconClock,
   IconCopy,
   IconExternal,
+  IconHelp,
   IconHome,
   IconLock,
   IconMonitor,
@@ -45,7 +47,7 @@ import {
   Logo,
 } from "./icons";
 
-type View = "home" | "computer" | "recover" | "settings";
+type View = "home" | "computer" | "recover" | "settings" | "help";
 
 // Ligne du tableau de bord : n'apparaît que si des dossiers personnels ne sont pas
 // sauvegardés. Le détail est dans « Mon ordinateur ».
@@ -545,6 +547,7 @@ function App() {
     computer: "Mon ordinateur",
     recover: "Récupérer mes fichiers",
     settings: "Réglages",
+    help: "Aide",
   };
 
   return (
@@ -571,8 +574,11 @@ function App() {
         >
           <IconRestore /> <span>Récupérer</span>
         </button>
-        <button className={`nav ${view === "settings" ? "current" : ""}`} title="Réglages" onClick={() => setView("settings")}>
+        <button className={`nav nav-end ${view === "settings" ? "current" : ""}`} title="Réglages" onClick={() => setView("settings")}>
           <IconSettings /> <span>Réglages</span>
+        </button>
+        <button className={`nav ${view === "help" ? "current" : ""}`} title="Aide" onClick={() => setView("help")}>
+          <IconHelp /> <span>Aide</span>
         </button>
       </nav>
 
@@ -629,6 +635,8 @@ function App() {
         )}
 
         {view === "settings" && <Settings kopia={kopia} kopiaError={kopiaError} setNotice={setNotice} />}
+
+        {view === "help" && <Help />}
       </main>
 
       {wizard && (

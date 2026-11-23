@@ -52,6 +52,13 @@ export const IconShieldAlert = (p: P) => (
   </Svg>
 );
 
+export const IconHelp = (p: P) => (
+  <Svg {...p}>
+    <circle cx="12" cy="12" r="8.5" />
+    <path d="M9.6 9.4a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.1-2.4 3.6M12 16.6h.01" />
+  </Svg>
+);
+
 export const IconLock = (p: P) => (
   <Svg {...p}>
     <rect x="5" y="10.5" width="14" height="10" rx="2" />

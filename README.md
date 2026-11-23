@@ -4,7 +4,9 @@ Outil de sauvegarde simple pour Windows (et macOS, non testé), grand public. Sa
 protégée avec versions et mot de passe (moteur [Kopia](https://github.com/kopia/kopia)),
 copie simple en fichiers ordinaires, export de versions, planification et alertes.
 
-Le détail des choix et la feuille de route sont dans [ARCHITECTURE.md](ARCHITECTURE.md).
+Ce fichier s'adresse aux développeurs. La documentation pour les utilisateurs est dans
+l'application elle-même, onglet « Aide » (`app/src/Help.tsx`). Le détail des choix et la
+feuille de route sont dans [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Première installation de l'environnement
 
