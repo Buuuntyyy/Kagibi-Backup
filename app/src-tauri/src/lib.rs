@@ -1,5 +1,6 @@
 pub mod alerts;
 pub mod browse;
+pub mod cloud;
 pub mod coverage;
 pub mod drives;
 pub mod engine;
@@ -384,6 +385,12 @@ async fn drives_list() -> Result<Vec<drives::Drive>, String> {
     blocking(|| Ok(drives::list())).await
 }
 
+/// Dossiers synchronisés avec un service en ligne, proposés comme destination.
+#[tauri::command]
+async fn cloud_folders() -> Result<Vec<cloud::CloudFolder>, String> {
+    blocking(|| Ok(cloud::list())).await
+}
+
 /// Dossier personnel proposé en un clic à la création d'une sauvegarde.
 #[derive(Serialize)]
 struct Suggested {
@@ -629,6 +636,7 @@ pub fn run() {
             job_export,
             sources_size,
             drives_list,
+            cloud_folders,
             suggested_folders,
             coverage_list,
             folder_children,

@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
+  CloudFolder,
   DAYS,
   Drive,
   Job,
@@ -20,6 +21,7 @@ import {
 import {
   IconCheck,
   IconClose,
+  IconCloud,
   IconCopy,
   IconDrive,
   IconFolder,
@@ -30,7 +32,10 @@ import {
 } from "./icons";
 
 type When = "once" | "daily" | "weekly";
-type Dest = { type: "drive"; root: string } | { type: "custom"; path: string };
+type Dest = { type: "drive"; root: string } | { type: "cloud"; path: string } | { type: "custom"; path: string };
+
+/** Dossier de l'application dans un dossier synchronisé : à part des fichiers du compte. */
+const CLOUD_DIR = "Kagibi Backup";
 
 const STEPS = ["Type", "Contenu", "Destination", "Fréquence", "Confirmation"];
 
@@ -82,7 +87,7 @@ export default function Wizard({
   initialKind,
   initialSources,
   quick = false,
-  lastDestRoot,
+  lastRepoDir,
   onClose,
   onCreated,
 }: {
@@ -92,8 +97,9 @@ export default function Wizard({
   /** Assistant raccourci : type et dossiers connus, on part de la destination et on saute
    *  la fréquence (valeur par défaut, modifiable sur la page de confirmation). */
   quick?: boolean;
-  /** Disque de la dernière sauvegarde (« E:\ ») : sélectionné d'office en mode raccourci. */
-  lastDestRoot?: string;
+  /** Destination de la dernière sauvegarde : son dossier synchronisé, ou à défaut son
+   *  disque, est sélectionné d'office en mode raccourci. */
+  lastRepoDir?: string;
   onClose: () => void;
   onCreated: (job: Job, runNow: boolean) => void;
 }) {
@@ -105,6 +111,7 @@ export default function Wizard({
   const [suggested, setSuggested] = useState<{ label: string; path: string }[]>([]);
   const [size, setSize] = useState<{ files: number; bytes: number } | null>(null);
   const [drives, setDrives] = useState<Drive[] | null>(null);
+  const [clouds, setClouds] = useState<CloudFolder[] | null>(null);
   const [dest, setDest] = useState<Dest | null>(null);
   const [when, setWhen] = useState<When>(initialKind === "simple" ? "once" : "daily");
   const [day, setDay] = useState(0);
@@ -140,23 +147,39 @@ export default function Wizard({
 
   const loadDrives = () => {
     setDrives(null);
+    setClouds(null);
     // Disques externes d'abord (le bon choix pour une sauvegarde), celui du système en dernier.
     const rank = (d: Drive) => (d.system ? 3 : d.kind === "removable" ? 0 : d.kind === "network" ? 1 : 2);
     invoke<Drive[]>("drives_list")
       .then((list) => setDrives([...list].sort((a, b) => rank(a) - rank(b) || a.root.localeCompare(b.root))))
       .catch(() => setDrives([]));
+    invoke<CloudFolder[]>("cloud_folders")
+      .then(setClouds)
+      .catch(() => setClouds([]));
   };
   useEffect(() => {
     if (step === 2 && drives === null) loadDrives();
   }, [step]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Mode raccourci : le disque de la dernière sauvegarde est déjà choisi, s'il est branché
-  // et que ce n'est pas celui de l'ordinateur.
+  // Un lecteur virtuel de Google Drive est proposé comme service en ligne, pas comme disque.
+  const plainDrives = drives?.filter(
+    (d) => !clouds?.some((c) => c.driveRoot && c.driveRoot.toLowerCase() === d.root.toLowerCase()),
+  );
+
+  // Mode raccourci : la destination de la dernière sauvegarde est déjà choisie. Son dossier
+  // synchronisé s'il y en a un, sinon son disque, s'il est branché et que ce n'est pas
+  // celui de l'ordinateur.
   useEffect(() => {
-    if (!shortcut || !lastDestRoot || dest || !drives) return;
-    const same = drives.find((d) => !d.system && d.root.toLowerCase() === lastDestRoot.toLowerCase());
+    if (!shortcut || !lastRepoDir || dest || !drives || !clouds) return;
+    const cloud = clouds.find((c) => isInside(lastRepoDir, c.path));
+    if (cloud) {
+      setDest({ type: "cloud", path: cloud.path });
+      return;
+    }
+    const root = /^[A-Za-z]:[\\/]/.exec(lastRepoDir)?.[0].replace("/", "\\").toLowerCase();
+    const same = drives.find((d) => !d.system && d.root.toLowerCase() === root);
     if (same) setDest({ type: "drive", root: same.root });
-  }, [drives]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [drives, clouds]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // En mode raccourci, la fréquence garde sa valeur par défaut sauf si on la modifie.
   const skipFrequency = shortcut && !editingFrequency;
@@ -167,7 +190,9 @@ export default function Wizard({
   const repoDir = useMemo(() => {
     if (!dest) return "";
     if (dest.type === "custom") return dest.path;
-    return joinPath(dest.root, isSimple ? "Copies" : "Sauvegardes", folderSafe(finalName || "Sauvegarde"));
+    const leaf = [isSimple ? "Copies" : "Sauvegardes", folderSafe(finalName || "Sauvegarde")];
+    if (dest.type === "cloud") return joinPath(dest.path, CLOUD_DIR, ...leaf);
+    return joinPath(dest.root, ...leaf);
   }, [dest, isSimple, finalName]);
 
   const schedule: Schedule =
@@ -175,7 +200,11 @@ export default function Wizard({
 
   const chosenDrive =
     dest?.type === "drive" ? drives?.find((d) => d.root === dest.root) ?? null : null;
-  const tooBig = Boolean(chosenDrive?.free != null && size && size.bytes > chosenDrive.free!);
+  const chosenCloud =
+    dest?.type === "cloud" ? clouds?.find((c) => c.path === dest.path) ?? null : null;
+  // Un dossier synchronisé reçoit d'abord la sauvegarde sur le disque de l'ordinateur.
+  const chosenFree = chosenDrive?.free ?? chosenCloud?.free ?? null;
+  const tooBig = Boolean(chosenFree != null && size && size.bytes > chosenFree);
 
   const pwStrength = strength(password);
   const pwMismatch = password2.length > 0 && password !== password2;
@@ -329,7 +358,10 @@ export default function Wizard({
 
               <div className="drives">
                 {drives === null && <p className="hint">Recherche des disques…</p>}
-                {drives?.map((d) => {
+                {clouds && clouds.length > 0 && plainDrives && plainDrives.length > 0 && (
+                  <p className="drives-group first">Disques</p>
+                )}
+                {plainDrives?.map((d) => {
                   const on = dest?.type === "drive" && dest.root === d.root;
                   const used = d.total && d.free != null ? 1 - d.free / d.total : null;
                   return (
@@ -347,6 +379,25 @@ export default function Wizard({
                             <span className="muted small">{formatSize(d.free)} libres{d.total ? ` sur ${formatSize(d.total)}` : ""}</span>
                           </>
                         )}
+                      </span>
+                      {on && <IconCheck />}
+                    </button>
+                  );
+                })}
+                {clouds && clouds.length > 0 && (
+                  <p className="drives-group">En ligne, par un dossier synchronisé</p>
+                )}
+                {clouds?.map((c) => {
+                  const on = dest?.type === "cloud" && dest.path === c.path;
+                  return (
+                    <button key={c.path} className={`drive ${on ? "selected" : ""}`} onClick={() => setDest({ type: "cloud", path: c.path })}>
+                      <span className="drive-icon"><IconCloud size={22} /></span>
+                      <span className="drive-main">
+                        <strong>
+                          {c.name}
+                          <span className="pill info">En ligne</span>
+                        </strong>
+                        <span className="muted small" title={c.path}>{c.path}</span>
                       </span>
                       {on && <IconCheck />}
                     </button>
@@ -379,12 +430,43 @@ export default function Wizard({
                   sauvegarde disparaît avec lui. Préfère un disque externe.
                 </p>
               )}
+              {chosenCloud && (
+                <div className="callout">
+                  <p>
+                    {isSimple
+                      ? `Les fichiers sont copiés dans ton dossier ${chosenCloud.name} sur cet ordinateur, puis ${chosenCloud.name} les envoie en ligne tels quels : le service peut les lire. Pour des documents sensibles, préfère une sauvegarde sécurisée.`
+                      : `La sauvegarde est écrite dans ton dossier ${chosenCloud.name} sur cet ordinateur, déjà chiffrée, puis ${chosenCloud.name} l'envoie en ligne : le service ne peut pas lire tes fichiers.`}
+                  </p>
+                  <p>
+                    Laisse {chosenCloud.name} ouvert et connecté : tant que l'envoi n'est pas
+                    terminé, {isSimple ? "la copie" : "la sauvegarde"} n'existe que sur cet
+                    ordinateur.
+                    {chosenCloud.free != null &&
+                      (chosenCloud.driveRoot
+                        ? ` Place libre sur ton compte ${chosenCloud.name} : ${formatSize(chosenCloud.free)}.`
+                        : ` Elle occupe aussi de la place sur le disque de cet ordinateur (${formatSize(chosenCloud.free)} libres).`)}
+                  </p>
+                  {/* Kopia relit une partie de ses fichiers (entretien du dépôt) ; la copie ne
+                      relit jamais ce qu'elle a déjà copié. */}
+                  {!isSimple && !chosenCloud.driveRoot && (
+                    <p>
+                      Ne mets pas le dossier « {CLOUD_DIR} » en « disponible en ligne seulement » :
+                      les sauvegardes suivantes devraient retélécharger une partie des fichiers et
+                      seraient bien plus lentes.
+                    </p>
+                  )}
+                </div>
+              )}
               {tooBig && (
                 <p className="callout bad">
-                  Ce disque n'a pas assez de place ({formatSize(chosenDrive!.free!)} libres pour
-                  environ {formatSize(size!.bytes)}).
+                  {chosenCloud
+                    ? chosenCloud.driveRoot
+                      ? `Ton compte ${chosenCloud.name}`
+                      : "Le disque de cet ordinateur, qui porte ce dossier synchronisé,"
+                    : "Ce disque"}{" "}
+                  n'a pas assez de place ({formatSize(chosenFree!)} libres pour environ {formatSize(size!.bytes)}).
                   {isSimple
-                    ? " Choisis un autre disque ou retire des dossiers."
+                    ? " Choisis un autre emplacement ou retire des dossiers."
                     : " La sauvegarde est compressée et peut tenir, mais ce sera juste."}
                 </p>
               )}

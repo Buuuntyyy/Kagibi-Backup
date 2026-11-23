@@ -471,11 +471,9 @@ function App() {
   const addFolders = (sources: string[], kind?: JobKind) =>
     setWizard({ kind: kind ?? null, sources, quick: kind !== undefined });
 
-  // Disque de la dernière sauvegarde créée : proposé d'office aux suivantes.
-  const lastDestRoot = [...(jobs ?? [])]
-    .sort((a, b) => b.createdAt - a.createdAt)
-    .map((j) => /^[A-Za-z]:[\\/]/.exec(j.repoDir)?.[0].replace("/", "\\"))
-    .find(Boolean);
+  // Destination de la dernière sauvegarde créée : son disque ou son dossier synchronisé
+  // est proposé d'office aux suivantes.
+  const lastRepoDir = [...(jobs ?? [])].sort((a, b) => b.createdAt - a.createdAt)[0]?.repoDir;
 
   useEffect(() => {
     invoke<string>("kopia_status")
@@ -644,7 +642,7 @@ function App() {
           initialKind={wizard.kind}
           initialSources={wizard.sources}
           quick={wizard.quick}
-          lastDestRoot={lastDestRoot}
+          lastRepoDir={lastRepoDir}
           onClose={() => setWizard(null)}
           onCreated={(job, now) => {
             setWizard(null);

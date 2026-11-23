@@ -26,9 +26,20 @@ const SECTIONS: Section[] = [
       {
         q: "Où enregistrer mes sauvegardes ?",
         a: [
-          "Sur un autre support que l'ordinateur : un disque dur externe, une clé USB de grande capacité, un disque réseau (NAS) ou un dossier synchronisé avec un service en ligne (Nextcloud, OneDrive…).",
+          "Sur un autre support que l'ordinateur : un disque dur externe, une clé USB de grande capacité, un disque réseau (NAS) ou un service en ligne (OneDrive, Google Drive, Dropbox, Nextcloud, iCloud Drive).",
           "Évite une autre partition du même disque : si le disque de l'ordinateur tombe en panne, la sauvegarde disparaît avec lui.",
           "Pour les fichiers précieux, l'idéal est d'en avoir deux sauvegardes à deux endroits différents, par exemple un disque à la maison et un dossier en ligne.",
+        ],
+      },
+      {
+        q: "Sauvegarder dans OneDrive, Google Drive, Dropbox…",
+        a: [
+          "Si le logiciel du service est installé sur l'ordinateur, son dossier synchronisé apparaît dans l'assistant, rubrique « En ligne ». La sauvegarde est écrite dans un dossier « Kagibi Backup » de ce dossier, puis le logiciel du service l'envoie en ligne. Aucun compte n'est à connecter dans Kagibi Backup.",
+          "- Une sauvegarde sécurisée arrive chez le service déjà chiffrée : il ne peut pas lire tes fichiers. Une copie de fichiers, elle, y arrive en clair.",
+          "- Laisse le logiciel du service ouvert et connecté : tant qu'il n'a pas fini l'envoi, la sauvegarde n'est que sur cet ordinateur.",
+          "- La sauvegarde occupe aussi de la place sur le disque de l'ordinateur (sauf Google Drive en mode « diffusion », où compte la place du compte).",
+          "- Pour une sauvegarde sécurisée, ne mets pas le dossier « Kagibi Backup » en « disponible en ligne seulement » : les sauvegardes suivantes seraient bien plus lentes.",
+          "Un service n'apparaît pas ? Vérifie que son logiciel est installé et connecté à ton compte, puis clique sur « Actualiser ». Tu peux aussi choisir son dossier avec « Choisir un dossier précis… ».",
         ],
       },
       {

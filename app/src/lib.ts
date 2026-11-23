@@ -45,6 +45,17 @@ export interface Drive {
   total?: number | null;
 }
 
+/** Dossier synchronisé avec un service en ligne (OneDrive, Google Drive, Dropbox…). */
+export interface CloudFolder {
+  provider: "onedrive" | "googledrive" | "dropbox" | "nextcloud" | "icloud";
+  name: string;
+  path: string;
+  /** Lecteur virtuel qui porte le dossier (Google Drive), à ne pas proposer en double. */
+  driveRoot?: string | null;
+  free?: number | null;
+  total?: number | null;
+}
+
 /** Niveau de protection d'un dossier, du meilleur au pire. */
 export type CoverLevel = "protected" | "copied" | "pending" | "late" | "oneOff" | "partial" | "none";
 

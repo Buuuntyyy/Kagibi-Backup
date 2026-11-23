@@ -97,6 +97,13 @@ Plan de type `simple` : pas de Kopia, pas de mot de passe, pas de trousseau. Mê
 - Estimation de la taille de la première copie et comparaison à l'espace libre du disque choisi à la création. Pas encore : barre de progression, chemins très longs non testés.
 
 ### destinations
+
+**Fait : services en ligne par leur dossier synchronisé (`cloud.rs`).** L'assistant propose, rubrique « En ligne », les dossiers de OneDrive, Google Drive, Dropbox, Nextcloud et iCloud Drive ; la sauvegarde va dans `<dossier>\Kagibi Backup\Sauvegardes|Copies\<nom>` et le logiciel du service l'envoie. Aucun compte, aucun jeton, aucune API : rien à inscrire chez les fournisseurs. Une sauvegarde sécurisée y arrive chiffrée par Kopia (compatible avec la promesse « zéro connaissance »).
+- Détection par ce que le logiciel du service écrit, jamais par la seule présence d'un dossier (un `OneDrive` reste souvent après déconnexion du compte, c'est le cas sur la machine de développement) : comptes OneDrive du registre (`HKCU\Software\Microsoft\OneDrive\Accounts\Personal|Business1-9\UserFolder`), `info.json` de Dropbox, `localPath` de `nextcloud.cfg` (avec ou sans fichiers virtuels), lecteur virtuel « Google Drive » (mode diffusion, masqué de la liste des disques pour ne pas apparaître deux fois) ou `Mon Drive`/`My Drive` du profil (mode miroir), `%USERPROFILE%\iCloudDrive`. macOS : `~/Library/CloudStorage` et iCloud, non testé.
+- Mises en garde affichées au choix : copie en clair chez le service ; tant que l'envoi n'est pas fini, la sauvegarde n'est que sur l'ordinateur ; place prise sur le disque local (ou sur le compte, Google Drive en diffusion), comparée à la taille estimée ; pour une sauvegarde sécurisée, ne pas passer le dossier en « en ligne seulement » (Kopia relit une partie de ses fichiers pour l'entretien du dépôt ; la copie, elle, ne relit jamais ce qu'elle a copié).
+- L'assistant raccourci reprend le dossier synchronisé de la dernière sauvegarde, à défaut son disque.
+- Limites : l'application ne sait pas si l'envoi est terminé (le tableau de bord dit « réussie » dès l'écriture locale) ; un service connecté mais en pause n'est pas détecté. Plus tard : connexion directe sans logiciel du service, par rclone (géré par Kopia, `repository create rclone`) ou par S3/WebDAV pour Kagibi Drive.
+
 - **Hors ligne** : disque externe, clé USB, NAS (chemin ou partage réseau). Détection de branchement du disque.
 - **En ligne** : Backblaze B2 / S3 / SFTP en premier ; Google Drive, OneDrive, Dropbox via rclone ensuite.
 - Le point le plus difficile côté expérience : connecter un compte cloud sans que l'utilisateur voie un seul mot technique.

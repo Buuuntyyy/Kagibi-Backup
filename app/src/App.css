@@ -1203,6 +1203,25 @@ input[type="radio"] {
   margin-top: 12px;
 }
 
+.drives-group {
+  margin: 8px 0 0;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.drives-group.first {
+  margin-top: 0;
+}
+
+.callout p {
+  margin: 0;
+}
+
+.callout p + p {
+  margin-top: 6px;
+}
+
 .drive {
   justify-content: flex-start;
   gap: 12px;

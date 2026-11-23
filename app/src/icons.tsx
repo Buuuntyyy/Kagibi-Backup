@@ -101,6 +101,12 @@ export const IconNetwork = (p: P) => (
   </Svg>
 );
 
+export const IconCloud = (p: P) => (
+  <Svg {...p}>
+    <path d="M7 18.5h10.5a4 4 0 0 0 .6-7.95A5.5 5.5 0 0 0 7.4 9.1 4.7 4.7 0 0 0 7 18.5Z" />
+  </Svg>
+);
+
 export const IconClock = (p: P) => (
   <Svg {...p}>
     <circle cx="12" cy="12" r="8.5" />

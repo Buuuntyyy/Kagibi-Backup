@@ -85,6 +85,22 @@ pub fn list() -> Vec<Drive> {
     drives
 }
 
+/// Place libre et totale du disque qui porte `path` (n'importe quel dossier).
+#[cfg(windows)]
+pub fn space(path: &std::path::Path) -> Option<(u64, u64)> {
+    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    let wide: Vec<u16> = path.as_os_str().to_string_lossy().encode_utf16().chain(std::iter::once(0)).collect();
+    let (mut free, mut total, mut total_free) = (0u64, 0u64, 0u64);
+    // SAFETY : chaîne terminée par zéro, pointeurs vers des entiers locaux.
+    let ok = unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut free, &mut total, &mut total_free) };
+    (ok != 0).then_some((free, total))
+}
+
+#[cfg(not(windows))]
+pub fn space(_path: &std::path::Path) -> Option<(u64, u64)> {
+    None
+}
+
 /// macOS : les volumes montés (non testé ici, pas de Mac). Pas d'espace libre sans
 /// dépendance supplémentaire : l'interface s'en passe.
 #[cfg(not(windows))]
