@@ -10,6 +10,7 @@ pub mod runner;
 pub mod scheduler;
 pub mod secrets;
 pub mod store;
+pub mod window_icon;
 
 use engine::{Kopia, Snapshot};
 use serde::{Deserialize, Serialize};
@@ -604,6 +605,18 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            use tauri::Manager;
+            for window in app.webview_windows().values() {
+                window_icon::apply(&window.as_ref().window());
+            }
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::ScaleFactorChanged { .. } = event {
+                window_icon::apply(window);
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             kopia_status,
             jobs_list,
