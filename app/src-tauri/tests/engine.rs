@@ -90,17 +90,24 @@ fn dependencies_and_caches_are_left_out() {
     file("projet/target/CACHEDIR.TAG", "Signature: 8a477f597d28d172789f06886806bc55");
     file("projet/target/debug/app.exe", "compilé");
     file("Photos/build/plan.txt", "nom générique : gardé");
+    file("profil/.gradle/gradle.properties", "réglage personnel : gardé");
     let pw = "mot-de-passe-de-test";
 
     let kopia = Kopia::new(&binary, root.join("k.config"));
     kopia.ensure_repo(&repo, pw, true).unwrap();
+    // Dépôt d'une version précédente, qui avait posé une règle depuis abandonnée.
+    let obsolete = app_lib::exclusions::obsolete_kopia_ignore_rules();
+    kopia.ensure_ignore_rules(pw, &obsolete, &[]).unwrap();
+    assert!(kopia.global_ignore_rules(pw).unwrap().contains(&".gradle/".to_string()));
+
     let rules = app_lib::exclusions::kopia_ignore_rules();
-    kopia.ensure_ignore_rules(pw, &rules).unwrap();
+    kopia.ensure_ignore_rules(pw, &rules, &obsolete).unwrap();
     // Deuxième passage (chaque sauvegarde le fait) : rien en double.
-    kopia.ensure_ignore_rules(pw, &rules).unwrap();
+    kopia.ensure_ignore_rules(pw, &rules, &obsolete).unwrap();
     let present = kopia.global_ignore_rules(pw).unwrap();
     assert_eq!(present.iter().filter(|r| *r == "node_modules/").count(), 1);
     assert!(rules.iter().all(|r| present.contains(r)));
+    assert!(!present.contains(&".gradle/".to_string()), "règle abandonnée retirée");
 
     kopia.snapshot_create(&src, pw).unwrap();
     let snap = kopia.snapshot_list(pw).unwrap().pop().unwrap();
@@ -108,6 +115,7 @@ fn dependencies_and_caches_are_left_out() {
     assert!(out.join("projet/index.js").is_file());
     assert!(out.join("projet/node_modules.txt").is_file());
     assert!(out.join("Photos/build/plan.txt").is_file());
+    assert!(out.join("profil/.gradle/gradle.properties").is_file());
     assert!(!out.join("projet/node_modules").exists());
     assert!(!out.join("projet/web/node_modules").exists());
     assert!(!out.join("projet/target/debug").exists(), "cache marqué : contenu laissé de côté");

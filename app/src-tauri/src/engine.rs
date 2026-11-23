@@ -270,17 +270,25 @@ impl Kopia {
         Ok(policy.files.ignore)
     }
 
-    /// Ajoute à la politique globale du dépôt les règles d'exclusion qui manquent. Ne
-    /// touche pas au dépôt quand elles y sont déjà, ni aux règles ajoutées par ailleurs.
-    pub fn ensure_ignore_rules(&self, password: &str, rules: &[String]) -> Result<(), String> {
+    /// Met les règles d'exclusion de la politique globale du dépôt à jour : ajoute celles
+    /// de `rules` qui manquent, retire celles d'`obsolete` qui s'y trouvent. Ne touche pas
+    /// au dépôt quand tout est déjà en ordre, ni aux autres règles.
+    pub fn ensure_ignore_rules(
+        &self,
+        password: &str,
+        rules: &[String],
+        obsolete: &[String],
+    ) -> Result<(), String> {
         let present = self.global_ignore_rules(password)?;
-        let missing: Vec<&String> = rules.iter().filter(|r| !present.contains(r)).collect();
-        if missing.is_empty() {
-            return Ok(());
-        }
         let mut args = vec!["policy", "set", "--global"];
-        for rule in &missing {
+        for rule in rules.iter().filter(|r| !present.contains(r)) {
             args.extend(["--add-ignore", rule.as_str()]);
+        }
+        for rule in obsolete.iter().filter(|r| present.contains(r)) {
+            args.extend(["--remove-ignore", rule.as_str()]);
+        }
+        if args.len() == 3 {
+            return Ok(());
         }
         self.run(password, &args).map(|_| ())
     }

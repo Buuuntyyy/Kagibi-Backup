@@ -98,10 +98,22 @@ fn execute_protected(
     // dépôt dans un dossier qui n'en est pas un.
     kopia.ensure_repo(repo, password, false)?;
     // Dépendances et caches : jamais sauvegardés (voir `exclusions`). Un échec ici
-    // n'empêche pas la sauvegarde, qui serait seulement plus lourde.
-    if let Err(e) = kopia.ensure_ignore_rules(password, &exclusions::kopia_ignore_rules()) {
-        eprintln!("Règles d'exclusion non appliquées : {e}");
-    }
+    // n'empêche pas la sauvegarde, qui sera seulement plus lourde : il est signalé dans
+    // le résultat, seul endroit visible pour une sauvegarde planifiée.
+    let rules_warning = kopia
+        .ensure_ignore_rules(
+            password,
+            &exclusions::kopia_ignore_rules(),
+            &exclusions::obsolete_kopia_ignore_rules(),
+        )
+        .err()
+        .map(|e| {
+            format!(
+                " Attention : les dossiers de dépendances et de cache n'ont pas pu être \
+                 exclus, la sauvegarde les contient ({e})."
+            )
+        })
+        .unwrap_or_default();
 
     let mut done = 0;
     let mut errors = Vec::new();
@@ -117,10 +129,10 @@ fn execute_protected(
         }
     }
     if errors.is_empty() {
-        Ok(format!("{done} dossier(s) sauvegardé(s)."))
+        Ok(format!("{done} dossier(s) sauvegardé(s).{rules_warning}"))
     } else {
         Err(format!(
-            "{done} sur {} sauvegardé(s). {}",
+            "{done} sur {} sauvegardé(s). {}{rules_warning}",
             job.sources.len(),
             errors.join(" | ")
         ))

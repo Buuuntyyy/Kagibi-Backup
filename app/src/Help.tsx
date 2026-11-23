@@ -74,7 +74,7 @@ const SECTIONS: Section[] = [
         q: "Mon disque était débranché au moment de la sauvegarde",
         a: [
           "La sauvegarde échoue et le tableau de bord l'indique. Rien n'est écrit ailleurs : l'application ne crée jamais de dossier à la place d'un disque absent.",
-          "Rebranche le disque puis clique sur « Sauvegarder » (ou « Copier ») sur la tuile, ou attends la prochaine sauvegarde prévue.",
+          "Rebranche le disque puis clique sur le bouton principal de la tuile (« Sauvegarder », « Copier » ou « Refaire la copie »), ou attends la prochaine sauvegarde prévue.",
         ],
       },
       {
@@ -149,7 +149,7 @@ const SECTIONS: Section[] = [
       {
         q: "Certains dossiers sont-ils laissés de côté ?",
         a: [
-          "Oui, ceux que les logiciels de programmation recréent tout seuls : node_modules, __pycache__, .venv, .next, .gradle et quelques autres, ainsi que tout dossier marqué comme cache (fichier CACHEDIR.TAG). Ils peuvent contenir des centaines de milliers de fichiers sans valeur à restaurer.",
+          "Oui, ceux que les logiciels de programmation recréent tout seuls : node_modules, __pycache__, .venv, .next et quelques autres, ainsi que tout dossier marqué comme cache (fichier CACHEDIR.TAG). Ils peuvent contenir des centaines de milliers de fichiers sans valeur à restaurer.",
           "Les fichiers de tes projets, eux, sont bien sauvegardés.",
         ],
       },
@@ -160,7 +160,7 @@ const SECTIONS: Section[] = [
           "- un fichier ouvert dans un autre programme est réessayé à la copie suivante ;",
           "- un fichier OneDrive « disponible en ligne seulement » n'est jamais téléchargé pour être copié ;",
           "- les raccourcis et liens ne sont pas suivis.",
-          "Le résumé affiché à la fin de la copie indique combien de fichiers ont été ignorés.",
+          "Quand tu lances la copie toi-même, le message affiché à la fin indique combien de fichiers ont été ignorés.",
         ],
       },
     ],
@@ -171,7 +171,8 @@ const SECTIONS: Section[] = [
       {
         q: "Supprimer une sauvegarde efface-t-il mes fichiers ?",
         a: [
-          "Non. Supprimer une sauvegarde dans l'application arrête seulement ses lancements. Ce qui a déjà été enregistré sur la destination reste en place : supprime le dossier toi-même si tu veux libérer la place.",
+          "Non. Ce qui a déjà été enregistré sur la destination reste en place : supprime le dossier toi-même si tu veux libérer la place.",
+          "Mais pour une sauvegarde sécurisée, l'application oublie aussi son mot de passe. Pour récupérer ces fichiers plus tard (« Récupérer », puis « Un disque de sauvegarde »), il faudra le taper : vérifie que tu l'as bien noté avant de supprimer.",
         ],
       },
       {
@@ -220,6 +221,8 @@ function Answer({ lines }: { lines: string[] }) {
 
 export default function Help() {
   const [query, setQuery] = useState("");
+  // Questions ouvertes à la main : retrouvées telles quelles quand la recherche est effacée.
+  const [opened, setOpened] = useState<Set<string>>(new Set());
   const words = normalize(query).split(/\s+/).filter(Boolean);
 
   const sections = useMemo(() => {
@@ -257,7 +260,22 @@ export default function Help() {
           <h3>{s.title}</h3>
           {s.items.map((it) => (
             // Ouvertes d'office pendant une recherche : on voit tout de suite la réponse.
-            <details className="faq" key={it.q} open={searching || undefined}>
+            <details
+              className="faq"
+              key={it.q}
+              open={searching || opened.has(it.q)}
+              onToggle={(e) => {
+                if (searching) return;
+                const isOpen = e.currentTarget.open;
+                setOpened((prev) => {
+                  if (prev.has(it.q) === isOpen) return prev;
+                  const next = new Set(prev);
+                  if (isOpen) next.add(it.q);
+                  else next.delete(it.q);
+                  return next;
+                });
+              }}
+            >
               <summary>{it.q}</summary>
               <Answer lines={it.a} />
             </details>

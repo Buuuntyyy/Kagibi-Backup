@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="1024" height="1024">
   <!-- Kagibi Backup : une boucle qui part d'un anneau de porte-clés et y revient (le cycle
        des sauvegardes), autour d'un dossier (vos fichiers). Source des icônes :
-       `npx tauri icon icons/logo.svg` depuis app/src-tauri. -->
+       scripts\make-icons.ps1 les régénère toutes à partir de ce fichier. -->
   <rect width="120" height="120" rx="26" fill="#2459d6"/>
   <g fill="none" stroke="#fff" stroke-linecap="round">
     <path d="M41.93 26.58 A38 38 0 1 1 24.77 74.24" stroke-width="9"/>

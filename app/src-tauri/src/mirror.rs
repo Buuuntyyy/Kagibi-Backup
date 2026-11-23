@@ -380,14 +380,21 @@ fn sync_file(ctx: &mut Ctx, src: &Path, dst: &Path, rel: &Path) -> Result<(), St
 }
 
 fn sync_dir(ctx: &mut Ctx, src: &Path, dst: &Path, rel: &Path) -> Result<(), String> {
-    let entries = match fs::read_dir(src) {
-        Ok(rd) => rd,
+    let entries: Vec<io::Result<fs::DirEntry>> = match fs::read_dir(src) {
+        Ok(rd) => rd.collect(),
         Err(e) => {
             // Source illisible : on ne sait pas ce qu'elle contient, donc on ne touche à rien.
             ctx.report.error(format!("{} : dossier illisible ({e})", src.display()));
             return Ok(());
         }
     };
+    // Dossier de cache marqué (voir `exclusions`) : rien à copier, et une copie faite
+    // avant cette règle reste telle quelle.
+    let names = entries.iter().filter_map(|e| e.as_ref().ok()).map(|e| e.file_name());
+    if exclusions::lists_cache_tag(src, names) {
+        ctx.report.excluded_dirs += 1;
+        return Ok(());
+    }
     match fs::symlink_metadata(dst) {
         Ok(m) if m.is_dir() => {}
         Ok(_) => {
@@ -431,7 +438,7 @@ fn sync_dir(ctx: &mut Ctx, src: &Path, dst: &Path, rel: &Path) -> Result<(), Str
             continue;
         }
         let (child_src, child_dst, child_rel) = (entry.path(), dst.join(&name), rel.join(&name));
-        if file_type.is_dir() && exclusions::skip_dir(&child_src, &name) {
+        if file_type.is_dir() && exclusions::is_excluded_name(&name) {
             // Déjà compté comme présent : une copie faite avant cette règle reste en place,
             // on ne supprime rien à cause d'un changement de règle.
             ctx.report.excluded_dirs += 1;
@@ -570,15 +577,18 @@ fn scan_filtered(path: &Path, skip_excluded: bool) -> Scan {
     let mut stack = vec![path.to_path_buf()];
     while let Some(dir) = stack.pop() {
         let Ok(rd) = fs::read_dir(&dir) else { continue };
-        for entry in rd.flatten() {
+        let entries: Vec<fs::DirEntry> = rd.flatten().collect();
+        if skip_excluded && exclusions::lists_cache_tag(&dir, entries.iter().map(|e| e.file_name())) {
+            continue;
+        }
+        for entry in entries {
             let Ok(ft) = entry.file_type() else { continue };
             if ft.is_symlink() {
                 continue;
             }
             if ft.is_dir() {
-                let path = entry.path();
-                if !(skip_excluded && exclusions::skip_dir(&path, &entry.file_name())) {
-                    stack.push(path);
+                if !(skip_excluded && exclusions::is_excluded_name(&entry.file_name())) {
+                    stack.push(entry.path());
                 }
             } else if ft.is_file() {
                 if let Ok(m) = entry.metadata() {

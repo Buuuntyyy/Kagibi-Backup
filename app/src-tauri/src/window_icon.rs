@@ -31,14 +31,22 @@ pub fn apply<R: tauri::Runtime>(window: &tauri::Window<R>) {
 #[cfg(not(windows))]
 pub fn apply<R: tauri::Runtime>(_window: &tauri::Window<R>) {}
 
+/// Icônes posées par ce module, par (fenêtre, grande ou petite) : détruites quand on les
+/// remplace (changement d'écran). Celle posée par Tauri n'y figure pas : elle lui
+/// appartient.
+#[cfg(windows)]
+static OURS: std::sync::Mutex<Vec<((isize, u32), isize)>> = std::sync::Mutex::new(Vec::new());
+
 #[cfg(windows)]
 fn apply_to(hwnd: windows_sys::Win32::Foundation::HWND) {
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        ICON_BIG, ICON_SMALL, IMAGE_ICON, LoadImageW, SendMessageW, WM_SETICON,
+        DestroyIcon, HICON, ICON_BIG, ICON_SMALL, IMAGE_ICON, LoadImageW, SendMessageW,
+        WM_SETICON,
     };
 
+    let mut ours = OURS.lock().unwrap_or_else(|e| e.into_inner());
     unsafe {
         let dpi = match GetDpiForWindow(hwnd) {
             0 => 96,
@@ -56,10 +64,17 @@ fn apply_to(hwnd: windows_sys::Win32::Foundation::HWND) {
                 size,
                 0,
             );
-            if !icon.is_null() {
-                // L'icône remplacée n'est pas détruite : celle de Tauri lui appartient, et
-                // les nôtres ne sont remplacées qu'au changement d'écran (quelques octets).
-                SendMessageW(hwnd, WM_SETICON, kind as usize, icon as isize);
+            if icon.is_null() {
+                continue;
+            }
+            SendMessageW(hwnd, WM_SETICON, kind as usize, icon as isize);
+            let key = (hwnd as isize, kind);
+            match ours.iter_mut().find(|(k, _)| *k == key) {
+                Some((_, previous)) => {
+                    DestroyIcon(*previous as HICON);
+                    *previous = icon as isize;
+                }
+                None => ours.push((key, icon as isize)),
             }
         }
     }

@@ -384,6 +384,7 @@ fn dependencies_and_caches_are_not_copied() {
     write(&s.src.join("projet").join("target").join("CACHEDIR.TAG"), "Signature: 8a477f597d28d172789f06886806bc55");
     write(&s.src.join("projet").join("target").join("app.exe"), "compilé");
     write(&s.src.join("projet").join("build").join("plan.txt"), "nom générique : gardé");
+    write(&s.src.join(".gradle").join("gradle.properties"), "réglage personnel : gardé");
     s.init();
 
     // Une copie faite avant la règle : elle doit rester en place, pas partir à la corbeille.
@@ -399,10 +400,11 @@ fn dependencies_and_caches_are_not_copied() {
     assert!(!copy.join("node_modules").join("p").exists());
     assert!(!copy.join("target").exists());
     assert!(copy.join("node_modules").join("ancien.js").is_file());
+    assert!(s.copy().join(".gradle").join("gradle.properties").is_file());
 
     // L'estimation annoncée avant la création compte la même chose que la copie.
-    assert_eq!(mirror::scan_backed_up(&s.src).files, 4);
-    assert_eq!(mirror::scan(&s.src).files, 7);
+    assert_eq!(mirror::scan_backed_up(&s.src).files, 5);
+    assert_eq!(mirror::scan(&s.src).files, 8);
 }
 
 #[test]
