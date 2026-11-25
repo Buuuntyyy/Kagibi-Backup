@@ -444,6 +444,38 @@ fn plan_status_is_recorded_like_any_other_plan() {
     assert!(s.copy().join("a.txt").exists());
 }
 
+/// Tâche planifiée et bouton « Copier » en même temps : le second passage ne copie rien
+/// et n'écrase pas le résultat du premier.
+#[test]
+fn a_plan_never_runs_twice_at_once() {
+    let s = Setup::new("lock");
+    let store = Store::new(s.root.join("data"));
+    let job = Job {
+        id: "job1".into(),
+        kind: JobKind::Simple,
+        name: "Copie".into(),
+        repo_dir: s.dest.to_string_lossy().into_owned(),
+        sources: s.sources.clone(),
+        schedule: Schedule::Manual,
+        created_at: 0,
+    };
+    s.init();
+
+    let held = store.lock_run(&job.id).unwrap().expect("premier passage");
+    assert!(store.lock_run(&job.id).unwrap().is_none(), "verrou déjà pris");
+    let second = run_job(&store, Path::new(""), &job, "");
+    assert!(!second.ok);
+    assert_eq!(second.message, app_lib::runner::ALREADY_RUNNING);
+    assert!(store.load_status(&job.id).is_none(), "rien n'est enregistré");
+    assert!(!s.copy().join("a.txt").exists(), "rien n'est copié");
+
+    // Premier passage fini : le plan tourne de nouveau, et rend le verrou en finissant.
+    drop(held);
+    let ok = run_job(&store, Path::new(""), &job, "");
+    assert!(ok.ok, "{}", ok.message);
+    assert!(store.lock_run(&job.id).unwrap().is_some());
+}
+
 /// Le vrai exécutable, lancé comme le fera la tâche planifiée, pour une copie simple :
 /// aucun Kopia, aucun mot de passe, aucun trousseau.
 #[test]

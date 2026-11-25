@@ -1,8 +1,8 @@
 [package]
 name = "app"
 version = "0.1.0"
-description = "A Tauri App"
-authors = ["you"]
+description = "Sauvegarde simple de vos fichiers"
+authors = ["Kagibi"]
 edition = "2024"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
@@ -21,11 +21,20 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"
+# Une seule fenêtre : une seconde ouverture ramène la première au premier plan.
+tauri-plugin-single-instance = "2"
 dirs = "6"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 keyring = { version = "3", features = ["windows-native", "apple-native"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Mises à jour (voir `updates.rs`). Le module de Tauri vérifie la signature et installe ;
+# la surveillance quotidienne, qui tourne sans fenêtre (donc sans Tauri), lit elle-même le
+# fichier de version avec reqwest, déjà présent via ce module (mêmes réglages TLS).
+tauri-plugin-updater = "2"
+semver = "1"
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls-no-provider", "system-proxy"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
 
 [target.'cfg(windows)'.dependencies]
 # Liste des disques (lettre, nom, espace libre), comptes OneDrive (registre) et icône de la
@@ -41,9 +50,11 @@ windows-sys = { version = "0.61", features = [
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
+# Optimisation globale « thin » et compilation sur tous les cœurs : construction bien plus
+# rapide qu'avec `lto = true` + `codegen-units = 1`, pour un programme à peine plus gros
+# (le travail lourd est fait par Kopia, pas par ce programme).
 [profile.release]
-codegen-units = 1
-lto = true
+lto = "thin"
 opt-level = 3
 panic = "abort"
 strip = true

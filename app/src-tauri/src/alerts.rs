@@ -190,6 +190,11 @@ pub fn run_check_cli() -> i32 {
             return 2;
         }
     };
+    // Une mise à jour disponible est annoncée ici aussi : sans cela, quelqu'un qui n'ouvre
+    // jamais la fenêtre garderait la même version pour toujours. Jamais bloquant.
+    if let Some(update) = crate::updates::notify_now(&store) {
+        println!("Mise à jour annoncée : {}.", update.version);
+    }
     match check_now(&store) {
         Ok(report) => {
             println!(

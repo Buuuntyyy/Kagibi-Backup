@@ -157,7 +157,27 @@ fn record(store: &Store, job: &Job, outcome: Result<String, String>) -> RunStatu
     status
 }
 
+pub const ALREADY_RUNNING: &str =
+    "Ce plan est déjà en train de tourner. Son résultat s'affichera dès qu'il sera fini.";
+
+/// Un seul passage à la fois par plan : deux copies simples vers la même destination se
+/// marcheraient dessus (corbeille, fichiers à moitié écrits). Le second passage ne fait
+/// rien et n'enregistre rien : c'est le résultat du premier qui compte.
 pub fn run_job(store: &Store, kopia_bin: &Path, job: &Job, password: &str) -> RunStatus {
+    // Verrou impossible à poser (dossier de données inaccessible…) : on sauvegarde quand
+    // même, mieux vaut une sauvegarde sans verrou que pas de sauvegarde.
+    let _lock = match store.lock_run(&job.id) {
+        Ok(None) => {
+            return RunStatus {
+                at: now_secs(),
+                ok: false,
+                message: ALREADY_RUNNING.to_string(),
+                last_success: store.load_status(&job.id).and_then(|s| s.last_success),
+            };
+        }
+        Ok(Some(lock)) => Some(lock),
+        Err(_) => None,
+    };
     record(store, job, execute(store, kopia_bin, job, password))
 }
 

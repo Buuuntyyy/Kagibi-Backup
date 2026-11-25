@@ -192,6 +192,14 @@ const SECTIONS: Section[] = [
           "Les sauvegardes automatiques sont retirées du Planificateur de tâches. Les sauvegardes et copies déjà faites sur tes disques ne sont jamais touchées : tu pourras les récupérer après avoir réinstallé l'application.",
         ],
       },
+      {
+        q: "Comment mettre l'application à jour ?",
+        a: [
+          "L'application cherche toute seule les nouvelles versions. Quand il y en a une, un bandeau l'annonce en haut de la fenêtre, et une notification Windows te prévient même si tu ne l'ouvres pas (une seule fois par version).",
+          "Clique sur « Installer la mise à jour » : l'application se ferme, s'installe, puis se rouvre toute seule. Windows peut demander ton autorisation. Tes sauvegardes, leurs réglages et leur planification sont conservés.",
+          "La mise à jour attend qu'aucune sauvegarde ne soit en cours. Tu peux aussi vérifier toi-même dans « Réglages », « Rechercher une mise à jour ».",
+        ],
+      },
     ],
   },
 ];

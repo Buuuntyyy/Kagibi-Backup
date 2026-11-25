@@ -235,6 +235,10 @@ impl Store {
         Self { root: root.into() }
     }
 
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
     /// Dossier de données standard : `%APPDATA%\cloud.kagibi.backup` sous Windows,
     /// `~/Library/Application Support/cloud.kagibi.backup` sous macOS.
     ///
@@ -371,11 +375,34 @@ impl Store {
             let _ = fs::remove_file(path);
         }
     }
+
+    /// Verrou d'exécution d'un plan, entre processus (tâche planifiée, fenêtre) comme dans
+    /// un même processus. `Ok(None)` : le plan tourne déjà. Le verrou est rendu quand le
+    /// fichier renvoyé est fermé, y compris si le processus s'arrête brutalement : un
+    /// fichier `.lock` resté sur le disque ne bloque donc jamais rien.
+    pub fn lock_run(&self, id: &str) -> Result<Option<fs::File>, String> {
+        if !valid_id(id) {
+            return Err("Identifiant de plan invalide".to_string());
+        }
+        let dir = self.root.join("running");
+        fs::create_dir_all(&dir).map_err(|e| format!("Verrou du plan impossible : {e}"))?;
+        let file = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(dir.join(format!("{id}.lock")))
+            .map_err(|e| format!("Verrou du plan impossible : {e}"))?;
+        match file.try_lock() {
+            Ok(()) => Ok(Some(file)),
+            Err(fs::TryLockError::WouldBlock) => Ok(None),
+            Err(fs::TryLockError::Error(e)) => Err(format!("Verrou du plan impossible : {e}")),
+        }
+    }
 }
 
 /// Écrit dans un fichier temporaire puis renomme : un plantage en cours d'écriture ne
 /// laisse jamais un fichier tronqué.
-fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)
             .map_err(|e| format!("Impossible de créer {} : {e}", parent.display()))?;

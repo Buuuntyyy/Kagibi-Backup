@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import "./App.css";
@@ -32,6 +32,7 @@ import {
   IconAlert,
   IconClock,
   IconCopy,
+  IconDownload,
   IconExternal,
   IconHelp,
   IconHome,
@@ -48,6 +49,70 @@ import {
 } from "./icons";
 
 type View = "home" | "computer" | "recover" | "settings" | "help";
+
+interface UpdateInfo {
+  version: string;
+  current: string;
+  notes: string;
+}
+
+interface AppInfo {
+  version: string;
+  updatesEnabled: boolean;
+}
+
+type UpdateProgress =
+  | { event: "downloading"; downloaded: number; total: number | null }
+  | { event: "installing" };
+
+/** Où en est l'installation d'une mise à jour (null : rien en cours). */
+type InstallState = null | { step: "downloading"; percent: number | null } | { step: "installing" };
+
+// Nouvelle version disponible : sur toutes les pages, jusqu'à « Plus tard » (qui ne vaut
+// que pour cette ouverture de la fenêtre ; la surveillance quotidienne le rappellera par
+// une notification, une fois par version).
+function UpdateBanner({
+  update,
+  installing,
+  onInstall,
+  onLater,
+}: {
+  update: UpdateInfo;
+  installing: InstallState;
+  onInstall: () => void;
+  onLater: () => void;
+}) {
+  return (
+    <section className="update-banner" role="status">
+      <IconDownload size={20} />
+      <div className="update-text">
+        <p>
+          <strong>Kagibi Backup {update.version} est disponible.</strong>{" "}
+          <span className="muted">Tu as la version {update.current}.</span>
+        </p>
+        {update.notes && <p className="small update-notes">{update.notes}</p>}
+        {installing && (
+          <p className="small">
+            {installing.step === "downloading"
+              ? `Téléchargement${installing.percent !== null ? ` : ${installing.percent} %` : "…"}`
+              : "Installation : l'application va se fermer puis se rouvrir toute seule."}
+          </p>
+        )}
+      </div>
+      {!installing && (
+        <>
+          <button className="primary" onClick={onInstall}>
+            Installer la mise à jour
+          </button>
+          <button className="link" onClick={onLater}>
+            Plus tard
+          </button>
+        </>
+      )}
+      {installing && <span className="spinner" />}
+    </section>
+  );
+}
 
 // Ligne du tableau de bord : n'apparaît que si des dossiers personnels ne sont pas
 // sauvegardés. Le détail est dans « Mon ordinateur ».
@@ -353,14 +418,36 @@ function JobTile({
 // ---------------------------------------------------------------------------------------
 // Réglages
 
-function Settings({ kopia, kopiaError, setNotice }: { kopia: string | null; kopiaError: string | null; setNotice: SetNotice }) {
+function Settings({
+  kopia,
+  kopiaError,
+  setNotice,
+  onCheckUpdate,
+}: {
+  kopia: string | null;
+  kopiaError: string | null;
+  setNotice: SetNotice;
+  onCheckUpdate: () => Promise<void>;
+}) {
   const [notifications, setNotifications] = useState<boolean | null>(null);
+  const [info, setInfo] = useState<AppInfo | null>(null);
+  const [checking, setChecking] = useState(false);
 
   useEffect(() => {
     invoke<{ notifications: boolean }>("settings_get")
       .then((s) => setNotifications(s.notifications))
       .catch(() => setNotifications(true));
+    invoke<AppInfo>("app_info").then(setInfo).catch(() => {});
   }, []);
+
+  async function check() {
+    setChecking(true);
+    try {
+      await onCheckUpdate();
+    } finally {
+      setChecking(false);
+    }
+  }
 
   async function toggle(enabled: boolean) {
     setNotifications(enabled);
@@ -401,6 +488,19 @@ function Settings({ kopia, kopiaError, setNotice }: { kopia: string | null; kopi
       </section>
       <section className="panel">
         <h3>À propos</h3>
+        {info && (
+          <div className="version-row">
+            <p className="small">
+              Kagibi Backup, version <strong>{info.version}</strong>
+              {!info.updatesEnabled && <span className="muted"> (mises à jour automatiques non activées dans cette version)</span>}
+            </p>
+            {info.updatesEnabled && (
+              <button disabled={checking} onClick={check}>
+                {checking ? "Recherche…" : "Rechercher une mise à jour"}
+              </button>
+            )}
+          </div>
+        )}
         <p className="small">
           Moteur de sauvegarde (Kopia) :{" "}
           {kopiaError ? <span className="bad">{kopiaError}</span> : <code>{kopia ?? "…"}</code>}
@@ -451,7 +551,52 @@ function App() {
   const [running, setRunning] = useState<string[]>([]);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [coverage, setCoverage] = useState<CoverageEntry[] | null>(null);
+  const [update, setUpdate] = useState<UpdateInfo | null>(null);
+  const [updateHidden, setUpdateHidden] = useState(false);
+  const [installing, setInstalling] = useState<InstallState>(null);
   const closeNotice = useCallback(() => setNotice(null), []);
+
+  // Recherche discrète à l'ouverture puis toutes les 6 heures : hors ligne, on ne dit rien.
+  useEffect(() => {
+    const quiet = () =>
+      invoke<UpdateInfo | null>("update_check")
+        .then((u) => u && setUpdate(u))
+        .catch(() => {});
+    quiet();
+    const t = setInterval(quiet, 6 * 3600_000);
+    return () => clearInterval(t);
+  }, []);
+
+  // Recherche demandée depuis les réglages : là, on dit toujours ce qu'il en est.
+  async function checkUpdate() {
+    try {
+      const u = await invoke<UpdateInfo | null>("update_check");
+      if (u) {
+        setUpdate(u);
+        setUpdateHidden(false);
+      } else {
+        setNotice({ kind: "ok", text: "Kagibi Backup est à jour." });
+      }
+    } catch (e) {
+      setNotice({ kind: "error", text: `${e}. Vérifie la connexion à Internet.` });
+    }
+  }
+
+  async function installUpdate() {
+    setInstalling({ step: "downloading", percent: null });
+    const progress = new Channel<UpdateProgress>();
+    progress.onmessage = (p) => {
+      if (p.event === "installing") setInstalling({ step: "installing" });
+      else setInstalling({ step: "downloading", percent: p.total ? Math.min(100, Math.round((p.downloaded / p.total) * 100)) : null });
+    };
+    try {
+      // En cas de succès l'application se ferme : la suite n'est atteinte qu'en cas d'échec.
+      await invoke("update_install", { onProgress: progress });
+    } catch (e) {
+      setNotice({ kind: "error", text: String(e) });
+    }
+    setInstalling(null);
+  }
 
   const loadJobs = useCallback(async () => {
     try {
@@ -590,6 +735,10 @@ function App() {
           )}
         </header>
 
+        {update && (!updateHidden || installing) && (
+          <UpdateBanner update={update} installing={installing} onInstall={installUpdate} onLater={() => setUpdateHidden(true)} />
+        )}
+
         {kopiaError && view !== "settings" && (
           <p className="callout bad">{kopiaError}</p>
         )}
@@ -632,7 +781,7 @@ function App() {
           <Recover key={recoverJob ?? "all"} jobs={jobs} initialJobId={recoverJob} setNotice={setNotice} />
         )}
 
-        {view === "settings" && <Settings kopia={kopia} kopiaError={kopiaError} setNotice={setNotice} />}
+        {view === "settings" && <Settings kopia={kopia} kopiaError={kopiaError} setNotice={setNotice} onCheckUpdate={checkUpdate} />}
 
         {view === "help" && <Help />}
       </main>

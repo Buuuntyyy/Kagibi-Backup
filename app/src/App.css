@@ -490,6 +490,55 @@ input[type="radio"] {
 .big-icon.simple,
 .kind-icon.simple { background: var(--violet-soft); color: var(--violet); }
 
+/* ---- Mise à jour disponible -------------------------------------------------------- */
+
+.update-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 14px;
+  padding: 12px 16px;
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.update-banner > svg {
+  color: var(--accent);
+  flex: none;
+}
+
+.update-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.update-text p {
+  margin: 0;
+  font-size: 0.92rem;
+}
+
+.update-text p + p {
+  margin-top: 4px;
+}
+
+.update-notes {
+  white-space: pre-line;
+  color: var(--muted);
+}
+
+.update-banner button {
+  flex: none;
+}
+
+.version-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
 /* ---- Couverture des dossiers ------------------------------------------------------- */
 
 .coverage-banner {

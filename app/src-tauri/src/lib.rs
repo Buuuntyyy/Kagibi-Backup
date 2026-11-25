@@ -12,6 +12,7 @@ pub mod runner;
 pub mod scheduler;
 pub mod secrets;
 pub mod store;
+pub mod updates;
 pub mod window_icon;
 
 use engine::{Kopia, Snapshot};
@@ -608,11 +609,132 @@ async fn export_forget(export_id: String) -> Result<(), String> {
     blocking(move || Store::default_location()?.remove_export(&export_id)).await
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AppInfo {
+    version: String,
+    /// Faux tant qu'aucune clé de signature n'est intégrée (voir `updates`).
+    updates_enabled: bool,
+}
+
+/// Version de l'application et état des mises à jour, affichés dans les réglages.
+#[tauri::command]
+fn app_info() -> AppInfo {
+    AppInfo {
+        version: updates::current_version().to_string(),
+        updates_enabled: updates::enabled(),
+    }
+}
+
+fn updater(app: &tauri::AppHandle) -> Result<tauri_plugin_updater::Updater, String> {
+    use tauri_plugin_updater::UpdaterExt;
+    let url = updates::endpoint()
+        .parse()
+        .map_err(|e| format!("Adresse de mise à jour invalide : {e}"))?;
+    app.updater_builder()
+        .endpoints(vec![url])
+        .and_then(|b| b.build())
+        .map_err(|e| e.to_string())
+}
+
+/// Mise à jour disponible, ou rien (déjà à jour, ou mises à jour désactivées faute de clé).
+/// Une erreur (hors ligne…) n'est affichée que si l'utilisateur a demandé la recherche.
+#[tauri::command]
+async fn update_check(app: tauri::AppHandle) -> Result<Option<updates::UpdateInfo>, String> {
+    if !updates::enabled() {
+        return Ok(None);
+    }
+    let found = updater(&app)?
+        .check()
+        .await
+        .map_err(|e| format!("Recherche de mise à jour impossible : {e}"))?;
+    Ok(found.map(|u| updates::UpdateInfo {
+        version: u.version.clone(),
+        current: u.current_version.clone(),
+        notes: u.body.clone().unwrap_or_default().trim().to_string(),
+    }))
+}
+
+#[derive(Clone, Serialize)]
+#[serde(tag = "event", rename_all = "camelCase")]
+enum UpdateProgress {
+    Downloading { downloaded: u64, total: Option<u64> },
+    Installing,
+}
+
+/// Télécharge, vérifie la signature et lance l'installeur, qui ferme l'application et la
+/// relance une fois installée. Refusé pendant une sauvegarde : les verrous de tous les plans
+/// sont pris jusqu'à la fermeture, pour qu'aucune ne démarre depuis la fenêtre entre-temps.
+#[tauri::command]
+async fn update_install(
+    app: tauri::AppHandle,
+    on_progress: tauri::ipc::Channel<UpdateProgress>,
+) -> Result<(), String> {
+    if !updates::enabled() {
+        return Err("Les mises à jour ne sont pas activées dans cette version.".to_string());
+    }
+    let store = Store::default_location()?;
+    let mut locks = Vec::new();
+    for job in store.load_jobs()? {
+        match store.lock_run(&job.id) {
+            Ok(Some(lock)) => locks.push(lock),
+            Ok(None) => {
+                return Err(format!(
+                    "« {} » est en train de tourner. La mise à jour pourra s'installer dès \
+                     que ce sera fini.",
+                    job.name
+                ));
+            }
+            // Verrou impossible : rien ne tourne a priori, on n'empêche pas la mise à jour.
+            Err(_) => {}
+        }
+    }
+    let update = updater(&app)?
+        .check()
+        .await
+        .map_err(|e| format!("Recherche de mise à jour impossible : {e}"))?
+        .ok_or("Aucune mise à jour à installer : l'application est à jour.")?;
+    let mut downloaded = 0u64;
+    update
+        .download_and_install(
+            |chunk, total| {
+                downloaded += chunk as u64;
+                let _ = on_progress.send(UpdateProgress::Downloading { downloaded, total });
+            },
+            || {
+                let _ = on_progress.send(UpdateProgress::Installing);
+            },
+        )
+        .await
+        .map_err(|e| format!("La mise à jour n'a pas pu être installée : {e}"))?;
+    // Sous Windows on n'arrive jamais ici : l'installeur a pris le relais.
+    drop(locks);
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // En premier, comme le demande le module : une seconde ouverture de l'application
+        // (menu Démarrer, fin d'installation…) s'arrête aussitôt et ramène la fenêtre déjà
+        // ouverte. Ne concerne pas `--run-job` ni `--check-alerts`, traités avant (main.rs).
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            use tauri::Manager;
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        // Clé publique intégrée au programme (`updater-key.pub`), pas dans la configuration :
+        // la même source que pour `updates::enabled()`.
+        .plugin(
+            tauri_plugin_updater::Builder::new()
+                .pubkey(updates::PUBKEY.trim())
+                .build(),
+        )
         .setup(|app| {
             use tauri::Manager;
             for window in app.webview_windows().values() {
@@ -646,7 +768,10 @@ pub fn run() {
             exports_list,
             export_forget,
             library_open,
-            library_export
+            library_export,
+            app_info,
+            update_check,
+            update_install
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

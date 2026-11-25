@@ -9,5 +9,12 @@ Thumbs.db
 # Les dossiers de compilation et de dépendances sont ignorés dans app/.gitignore
 # et app/src-tauri/.gitignore (node_modules, dist, target, gen/schemas).
 
+# Mises à jour préparées par scripts/release.ps1 (installeurs à mettre en ligne)
+/release/
+
+# Clé PRIVÉE de signature des mises à jour : ne doit jamais être versionnée, ni même
+# rester dans le projet (seule la clé publique, app/src-tauri/updater-key.pub, l'est).
+*.key
+
 # Kopia embarqué : récupéré par scripts/fetch-kopia.ps1 (50 Mo, non versionné)
 /app/src-tauri/binaries/
