@@ -21,16 +21,33 @@ pub fn validate_new_job(
     schedule: &Schedule,
     kind: JobKind,
 ) -> Result<(), String> {
+    validate_plan(name, repo_dir, sources, sources, schedule)?;
+    if kind == JobKind::Protected && password.chars().count() < 8 {
+        return Err("Le mot de passe doit faire au moins 8 caractères.".to_string());
+    }
+    Ok(())
+}
+
+/// Contrôles communs à la création et à la modification. `must_exist` : les dossiers qui
+/// doivent être là maintenant (tous à la création, les seuls ajoutés ensuite : changer
+/// l'heure d'un plan ne doit pas exiger de rebrancher un disque).
+pub fn validate_plan(
+    name: &str,
+    repo_dir: &str,
+    sources: &[String],
+    must_exist: &[String],
+    schedule: &Schedule,
+) -> Result<(), String> {
     if name.trim().is_empty() || name.chars().count() > 80 {
         return Err("Donne un nom au plan (80 caractères maximum).".to_string());
     }
     if sources.is_empty() {
         return Err("Choisis au moins un dossier à sauvegarder.".to_string());
     }
+    if let Some(s) = must_exist.iter().find(|s| !Path::new(s).is_dir()) {
+        return Err(format!("Dossier introuvable : {s}"));
+    }
     for (i, s) in sources.iter().enumerate() {
-        if !Path::new(s).is_dir() {
-            return Err(format!("Dossier introuvable : {s}"));
-        }
         if sources[..i].iter().any(|o| path_is_inside(s, o) || path_is_inside(o, s)) {
             return Err(format!("« {s} » est déjà couvert par un autre dossier choisi."));
         }
@@ -52,10 +69,47 @@ pub fn validate_new_job(
              séparée des dossiers sauvegardés."
         ));
     }
-    if kind == JobKind::Protected && password.chars().count() < 8 {
-        return Err("Le mot de passe doit faire au moins 8 caractères.".to_string());
-    }
     schedule.validate()
+}
+
+/// Options de versions, et deux sauvegardes sécurisées qui se gêneraient : au même endroit
+/// et pour le même dossier, elles partageraient les mêmes versions, avec deux règles de
+/// conservation possibles. `others` : les autres plans.
+pub fn validate_versions(job: &Job, others: &[Job]) -> Result<(), String> {
+    match job.kind {
+        JobKind::Protected => {
+            if job.versions.is_some() {
+                return Err("Une sauvegarde sécurisée garde déjà des versions.".to_string());
+            }
+            if let Some(r) = &job.retention {
+                r.validate()?;
+            }
+            let same = |a: &str, b: &str| path_is_inside(a, b) && path_is_inside(b, a);
+            let clash = others.iter().find(|o| {
+                o.id != job.id
+                    && o.kind == JobKind::Protected
+                    && same(&o.repo_dir, &job.repo_dir)
+                    && o.retention != job.retention
+                    && o.sources.iter().any(|a| job.sources.iter().any(|b| same(a, b)))
+            });
+            if let Some(o) = clash {
+                return Err(format!(
+                    "« {} » sauvegarde déjà un de ces dossiers au même endroit, avec un autre \
+                     réglage des versions. Choisis une autre destination ou le même réglage.",
+                    o.name
+                ));
+            }
+        }
+        JobKind::Simple => {
+            if job.retention.is_some() {
+                return Err("Ce réglage ne concerne que les sauvegardes sécurisées.".to_string());
+            }
+            if job.versions.is_some_and(|v| v.days.is_some_and(|d| d == 0 || d > 3650)) {
+                return Err("Durée de conservation des versions invalide.".to_string());
+            }
+        }
+    }
+    Ok(())
 }
 
 fn execute(store: &Store, kopia_bin: &Path, job: &Job, password: &str) -> Result<String, String> {
@@ -77,7 +131,8 @@ fn execute_simple(job: &Job) -> Result<String, String> {
         ));
     }
     let label = chrono::Local::now().format("%Y-%m-%d %Hh%M").to_string();
-    mirror::run(dest, &job.id, &job.sources, &label, SystemTime::now())?.into_result()
+    mirror::run(dest, &job.id, &job.sources, job.versions, &label, SystemTime::now())?
+        .into_result()
 }
 
 fn execute_protected(
@@ -97,11 +152,12 @@ fn execute_protected(
     // Jamais de création ici : une exécution planifiée ne doit pas fabriquer un nouveau
     // dépôt dans un dossier qui n'en est pas un.
     kopia.ensure_repo(repo, password, false)?;
-    // Dépendances et caches : jamais sauvegardés (voir `exclusions`). Un échec ici
-    // n'empêche pas la sauvegarde, qui sera seulement plus lourde : il est signalé dans
-    // le résultat, seul endroit visible pour une sauvegarde planifiée.
+    // Réglages du dépôt : dépendances et caches jamais sauvegardés (voir `exclusions`),
+    // données compressées. Un échec ici n'empêche pas la sauvegarde, qui sera seulement
+    // plus lourde : il est signalé dans le résultat, seul endroit visible pour une
+    // sauvegarde planifiée.
     let rules_warning = kopia
-        .ensure_ignore_rules(
+        .ensure_global_policy(
             password,
             &exclusions::kopia_ignore_rules(),
             &exclusions::obsolete_kopia_ignore_rules(),
@@ -109,8 +165,8 @@ fn execute_protected(
         .err()
         .map(|e| {
             format!(
-                " Attention : les dossiers de dépendances et de cache n'ont pas pu être \
-                 exclus, la sauvegarde les contient ({e})."
+                " Attention : les réglages de la sauvegarde (dossiers de cache exclus, \
+                 compression) n'ont pas pu être appliqués, elle prend plus de place ({e})."
             )
         })
         .unwrap_or_default();
@@ -121,6 +177,12 @@ fn execute_protected(
         let path = Path::new(source);
         if !path.exists() {
             errors.push(format!("{source} : dossier introuvable"));
+            continue;
+        }
+        // La conservation d'abord : sauvegarder avec la mauvaise règle effacerait pour de
+        // bon des versions que l'utilisateur a demandé à garder.
+        if let Err(e) = kopia.ensure_retention(password, path, job.retention.as_ref()) {
+            errors.push(format!("{source} : réglage des versions impossible ({e})"));
             continue;
         }
         match kopia.snapshot_create(path, password) {

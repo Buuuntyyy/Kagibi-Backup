@@ -7,6 +7,7 @@
 //! Options et format JSON vérifiés contre Kopia 0.23.1 (Windows x64). Le JSON n'est
 //! propre que sur stdout (la progression va sur stderr), d'où la lecture de stdout seul.
 
+use crate::store::Retention;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -73,6 +74,15 @@ fn repository_args<'a>(verb: &'a str, dir: &'a str) -> [&'a str; 6] {
     ]
 }
 
+/// Kopia garde un cache par dépôt dans le dossier local de l'utilisateur et ne l'efface
+/// jamais. Les tests ouvrent des centaines de dépôts jetables : en compilation de
+/// développement, une configuration temporaire garde son cache à côté d'elle, et il
+/// disparaît avec elle. L'application installée n'est pas concernée.
+fn scratch_cache(config: &Path) -> Option<PathBuf> {
+    (cfg!(debug_assertions) && config.starts_with(std::env::temp_dir()))
+        .then(|| config.with_extension("cache"))
+}
+
 /// Kopia livré avec l'application : l'installeur (sidecar Tauri) le dépose dans le dossier
 /// de l'exécutable, sans le suffixe de plateforme.
 fn bundled_in(dir: &Path) -> Option<PathBuf> {
@@ -87,6 +97,53 @@ fn friendly_error(stderr: &str) -> Option<&'static str> {
         Some("Mot de passe incorrect.")
     } else {
         None
+    }
+}
+
+/// Compression des sauvegardes sécurisées : la plus légère de zstd. Elle gagne l'essentiel
+/// de la place sur les textes et les bases de données pour peu de processeur, et Kopia
+/// enregistre tel quel ce qui ne se compresse pas (photos, vidéos).
+pub const COMPRESSOR: &str = "zstd-fastest";
+
+/// Réglages globaux d'un dépôt que l'application gère.
+#[derive(Debug, Clone, Default)]
+pub struct GlobalPolicy {
+    pub ignore: Vec<String>,
+    /// « none » : pas de compression.
+    pub compressor: String,
+}
+
+/// Règle de conservation telle que Kopia la décrit.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct KeepRules {
+    pub keep_latest: u32,
+    pub keep_hourly: u32,
+    pub keep_daily: u32,
+    pub keep_weekly: u32,
+    pub keep_monthly: u32,
+    pub keep_annual: u32,
+}
+
+impl KeepRules {
+    /// Le réglage appliqué quand l'utilisateur ne choisit rien, à partir des règles
+    /// globales du dépôt.
+    pub fn one_year(global: KeepRules) -> KeepRules {
+        KeepRules { keep_monthly: 12, keep_annual: 0, ..global }
+    }
+}
+
+impl From<&Retention> for KeepRules {
+    /// Les plans tournent au plus une fois par jour : pas de règle horaire.
+    fn from(r: &Retention) -> Self {
+        KeepRules {
+            keep_latest: r.latest,
+            keep_hourly: 0,
+            keep_daily: r.daily,
+            keep_weekly: r.weekly,
+            keep_monthly: r.monthly,
+            keep_annual: r.annual,
+        }
     }
 }
 
@@ -121,6 +178,16 @@ mod tests {
         let stderr = "failed to open repository: unable to create format manager: invalid repository password\n";
         assert_eq!(friendly_error(stderr), Some("Mot de passe incorrect."));
         assert_eq!(friendly_error("disk full"), None);
+    }
+
+    #[test]
+    fn only_temporary_configurations_keep_their_cache_aside() {
+        let temp = std::env::temp_dir().join("essai").join("k.config");
+        if cfg!(debug_assertions) {
+            assert_eq!(scratch_cache(&temp), Some(temp.with_extension("cache")));
+        }
+        let real = Path::new("Z:\\donnees\\cloud.kagibi.backup\\kopia\\a.config");
+        assert_eq!(scratch_cache(real), None, "emplacement habituel de Kopia");
     }
 
     #[test]
@@ -215,14 +282,22 @@ impl Kopia {
 
     /// Crée un dépôt sur un dossier local (disque externe, NAS monté, etc.).
     pub fn create_filesystem_repo(&self, repo_dir: &Path, password: &str) -> Result<(), String> {
-        let dir = repo_dir.to_string_lossy();
-        self.run(password, &repository_args("create", &dir)).map(|_| ())
+        self.open_repository("create", repo_dir, password)
     }
 
     /// Se reconnecte à un dépôt existant.
     pub fn connect_filesystem_repo(&self, repo_dir: &Path, password: &str) -> Result<(), String> {
+        self.open_repository("connect", repo_dir, password)
+    }
+
+    fn open_repository(&self, verb: &str, repo_dir: &Path, password: &str) -> Result<(), String> {
         let dir = repo_dir.to_string_lossy();
-        self.run(password, &repository_args("connect", &dir)).map(|_| ())
+        let cache = scratch_cache(&self.config_file).map(|c| c.to_string_lossy().into_owned());
+        let mut args = repository_args(verb, &dir).to_vec();
+        if let Some(cache) = &cache {
+            args.extend(["--cache-directory", cache.as_str()]);
+        }
+        self.run(password, &args).map(|_| ())
     }
 
     /// Prépare le dépôt : ne fait rien si cette configuration y est déjà connectée,
@@ -250,46 +325,130 @@ impl Kopia {
         }
     }
 
-    /// Règles d'exclusion de la politique globale du dépôt (valable pour tous ses dossiers).
-    pub fn global_ignore_rules(&self, password: &str) -> Result<Vec<String>, String> {
+    /// Politique globale du dépôt (valable pour tous ses dossiers) : ce que l'application
+    /// y règle.
+    pub fn global_policy(&self, password: &str) -> Result<GlobalPolicy, String> {
         #[derive(Deserialize, Default)]
         struct Files {
             #[serde(default)]
             ignore: Vec<String>,
         }
+        #[derive(Deserialize, Default)]
+        #[serde(rename_all = "camelCase")]
+        struct Compression {
+            #[serde(default)]
+            compressor_name: String,
+        }
         #[derive(Deserialize)]
         struct Policy {
             #[serde(default)]
             files: Files,
+            #[serde(default)]
+            compression: Compression,
         }
         let out = self
             .run(password, &["policy", "show", "--global", "--json"])
             .map(Self::stdout)?;
         let policy: Policy = serde_json::from_str(&out)
             .map_err(|e| format!("Réponse de Kopia illisible : {e}"))?;
-        Ok(policy.files.ignore)
+        Ok(GlobalPolicy {
+            ignore: policy.files.ignore,
+            compressor: policy.compression.compressor_name,
+        })
     }
 
-    /// Met les règles d'exclusion de la politique globale du dépôt à jour : ajoute celles
-    /// de `rules` qui manquent, retire celles d'`obsolete` qui s'y trouvent. Ne touche pas
-    /// au dépôt quand tout est déjà en ordre, ni aux autres règles.
-    pub fn ensure_ignore_rules(
+    /// Met la politique globale du dépôt à jour avant une sauvegarde :
+    /// - exclusions : ajoute les règles de `rules` qui manquent, retire celles
+    ///   d'`obsolete` qui s'y trouvent, sans toucher aux autres ;
+    /// - compression : activée si le dépôt n'en a aucune (c'est le réglage de Kopia à la
+    ///   création). Un autre choix déjà fait sur le dépôt est respecté. Elle ne vaut que
+    ///   pour les données enregistrées ensuite.
+    ///
+    /// Ne touche pas au dépôt quand tout est déjà en ordre.
+    pub fn ensure_global_policy(
         &self,
         password: &str,
         rules: &[String],
         obsolete: &[String],
     ) -> Result<(), String> {
-        let present = self.global_ignore_rules(password)?;
+        let present = self.global_policy(password)?;
         let mut args = vec!["policy", "set", "--global"];
-        for rule in rules.iter().filter(|r| !present.contains(r)) {
+        for rule in rules.iter().filter(|r| !present.ignore.contains(r)) {
             args.extend(["--add-ignore", rule.as_str()]);
         }
-        for rule in obsolete.iter().filter(|r| present.contains(r)) {
+        for rule in obsolete.iter().filter(|r| present.ignore.contains(r)) {
             args.extend(["--remove-ignore", rule.as_str()]);
+        }
+        let compression = format!("--compression={COMPRESSOR}");
+        if present.compressor.is_empty() || present.compressor == "none" {
+            args.push(&compression);
         }
         if args.len() == 3 {
             return Ok(());
         }
+        self.run(password, &args).map(|_| ())
+    }
+
+    /// Vrai si ce dossier contient déjà un dépôt.
+    pub fn repo_exists(repo_dir: &Path) -> bool {
+        repo_dir.join(REPO_MARKER).is_file()
+    }
+
+    /// Oublie la connexion enregistrée (le dépôt lui-même n'est pas touché) : la prochaine
+    /// préparation se reconnecte, ou recrée un dépôt si le dossier a été vidé.
+    pub fn forget_connection(&self) {
+        let _ = std::fs::remove_file(&self.config_file);
+    }
+
+    /// Conservation des versions réellement appliquée à un dossier, ou la règle globale.
+    pub fn effective_retention(
+        &self,
+        password: &str,
+        source: Option<&Path>,
+    ) -> Result<KeepRules, String> {
+        #[derive(Deserialize)]
+        struct Policy {
+            #[serde(default)]
+            retention: KeepRules,
+        }
+        let source = source.map(|s| s.to_string_lossy().into_owned());
+        let target = source.as_deref().unwrap_or("--global");
+        let out = self
+            .run(password, &["policy", "show", target, "--json"])
+            .map(Self::stdout)?;
+        let policy: Policy = serde_json::from_str(&out)
+            .map_err(|e| format!("Réponse de Kopia illisible : {e}"))?;
+        Ok(policy.retention)
+    }
+
+    /// Applique au dossier le nombre de versions choisi, ou à défaut un an d'historique
+    /// (les règles globales du dépôt pour le récent, une version par mois pendant 12 mois,
+    /// rien au-delà). Les valeurs sont toujours écrites en clair : un dossier parent réglé
+    /// autrement ne s'impose pas. Ne touche pas au dépôt quand tout est déjà en ordre.
+    pub fn ensure_retention(
+        &self,
+        password: &str,
+        source: &Path,
+        wanted: Option<&Retention>,
+    ) -> Result<(), String> {
+        let wanted = match wanted {
+            Some(r) => KeepRules::from(r),
+            None => KeepRules::one_year(self.effective_retention(password, None)?),
+        };
+        if self.effective_retention(password, Some(source))? == wanted {
+            return Ok(());
+        }
+        let src = source.to_string_lossy().into_owned();
+        let values = [
+            format!("--keep-latest={}", wanted.keep_latest),
+            format!("--keep-hourly={}", wanted.keep_hourly),
+            format!("--keep-daily={}", wanted.keep_daily),
+            format!("--keep-weekly={}", wanted.keep_weekly),
+            format!("--keep-monthly={}", wanted.keep_monthly),
+            format!("--keep-annual={}", wanted.keep_annual),
+        ];
+        let mut args = vec!["policy", "set", src.as_str()];
+        args.extend(values.iter().map(String::as_str));
         self.run(password, &args).map(|_| ())
     }
 

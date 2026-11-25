@@ -1,15 +1,20 @@
 // Assistant de création, en étapes courtes : type, contenu, destination, fréquence,
 // confirmation. Chaque étape a des choix par défaut raisonnables pour aller vite.
+// Pour modifier un plan, le même assistant s'ouvre sur la confirmation (le résumé), d'où
+// l'on va à l'étape à changer et d'où l'on enregistre.
 
 import { useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import VersionOptions from "./VersionOptions";
 import {
   CloudFolder,
+  CopyVersions,
   DAYS,
   Drive,
   Job,
   JobKind,
   KIND_LABEL,
+  Retention,
   Schedule,
   baseName,
   describeSchedule,
@@ -32,7 +37,11 @@ import {
 } from "./icons";
 
 type When = "once" | "daily" | "weekly";
-type Dest = { type: "drive"; root: string } | { type: "cloud"; path: string } | { type: "custom"; path: string };
+type Dest =
+  | { type: "current" }
+  | { type: "drive"; root: string }
+  | { type: "cloud"; path: string }
+  | { type: "custom"; path: string };
 
 /** Dossier de l'application dans un dossier synchronisé : à part des fichiers du compte. */
 const CLOUD_DIR = "Kagibi Backup";
@@ -58,6 +67,11 @@ function defaultName(sources: string[], suggested: { label: string; path: string
   if (names.length === 1) return names[0];
   if (names.length === 2) return `${names[0]} et ${names[1]}`;
   return `${names[0]}, ${names[1]} et ${names.length - 2} autre${names.length > 3 ? "s" : ""}`;
+}
+
+function samePath(a: string, b: string): boolean {
+  const norm = (s: string) => s.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+  return norm(a) === norm(b);
 }
 
 function driveTitle(d: Drive): string {
@@ -88,6 +102,7 @@ export default function Wizard({
   initialSources,
   quick = false,
   lastRepoDir,
+  edit,
   onClose,
   onCreated,
 }: {
@@ -100,24 +115,31 @@ export default function Wizard({
   /** Destination de la dernière sauvegarde : son dossier synchronisé, ou à défaut son
    *  disque, est sélectionné d'office en mode raccourci. */
   lastRepoDir?: string;
+  /** Plan à modifier (le type et le mot de passe ne changent pas). */
+  edit?: Job;
   onClose: () => void;
   onCreated: (job: Job, runNow: boolean) => void;
 }) {
   const shortcut = quick && initialKind !== null && (initialSources?.length ?? 0) > 0;
-  const [step, setStep] = useState(shortcut ? 2 : initialKind ? 1 : 0);
+  const [step, setStep] = useState(edit ? 4 : shortcut ? 2 : initialKind ? 1 : 0);
   const [editingFrequency, setEditingFrequency] = useState(false);
-  const [kind, setKind] = useState<JobKind | null>(initialKind);
-  const [sources, setSources] = useState<string[]>(initialSources ?? []);
+  const [kind, setKind] = useState<JobKind | null>(edit?.kind ?? initialKind);
+  const [sources, setSources] = useState<string[]>(edit?.sources ?? initialSources ?? []);
+  const [versions, setVersions] = useState<CopyVersions | null>(edit?.versions ?? null);
+  const [retention, setRetention] = useState<Retention | null>(edit?.retention ?? null);
   const [suggested, setSuggested] = useState<{ label: string; path: string }[]>([]);
   const [size, setSize] = useState<{ files: number; bytes: number } | null>(null);
   const [drives, setDrives] = useState<Drive[] | null>(null);
   const [clouds, setClouds] = useState<CloudFolder[] | null>(null);
-  const [dest, setDest] = useState<Dest | null>(null);
-  const [when, setWhen] = useState<When>(initialKind === "simple" ? "once" : "daily");
-  const [day, setDay] = useState(0);
-  const [time, setTime] = useState("12:00");
-  const [name, setName] = useState("");
-  const [nameTouched, setNameTouched] = useState(false);
+  const [dest, setDest] = useState<Dest | null>(edit ? { type: "current" } : null);
+  const initial = edit?.schedule;
+  const [when, setWhen] = useState<When>(
+    initial ? (initial.kind === "manual" ? "once" : initial.kind) : initialKind === "simple" ? "once" : "daily",
+  );
+  const [day, setDay] = useState(initial?.kind === "weekly" ? initial.day : 0);
+  const [time, setTime] = useState(initial && initial.kind !== "manual" ? initial.time : "12:00");
+  const [name, setName] = useState(edit?.name ?? "");
+  const [nameTouched, setNameTouched] = useState(Boolean(edit));
   const [password, setPassword] = useState("");
   const [password2, setPassword2] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -183,14 +205,18 @@ export default function Wizard({
 
   // En mode raccourci, la fréquence garde sa valeur par défaut sauf si on la modifie.
   const skipFrequency = shortcut && !editingFrequency;
-  const goNext = () => setStep(step === 2 && skipFrequency ? 4 : step + 1);
+  // En modification, chaque étape ramène au résumé.
+  const goNext = () => setStep(edit || (step === 2 && skipFrequency) ? 4 : step + 1);
   const goBack = () => setStep(step === 4 && skipFrequency ? 2 : step - 1);
 
   const finalName = (nameTouched ? name : defaultName(sources, suggested)).trim();
   const repoDir = useMemo(() => {
     if (!dest) return "";
+    if (dest.type === "current") return edit?.repoDir ?? "";
     if (dest.type === "custom") return dest.path;
-    const leaf = [isSimple ? "Copies" : "Sauvegardes", folderSafe(finalName || "Sauvegarde")];
+    // En modification, le dossier proposé garde le nom d'origine : renommer le plan ne doit
+    // pas déplacer sa destination sans qu'on le demande.
+    const leaf = [isSimple ? "Copies" : "Sauvegardes", folderSafe((edit?.name ?? finalName) || "Sauvegarde")];
     if (dest.type === "cloud") return joinPath(dest.path, CLOUD_DIR, ...leaf);
     return joinPath(dest.root, ...leaf);
   }, [dest, isSimple, finalName]);
@@ -216,8 +242,14 @@ export default function Wizard({
     // Une sauvegarde sécurisée est compressée : simple avertissement.
     repoDir !== "" && !(isSimple && tooBig),
     when === "once" || /^\d{2}:\d{2}$/.test(time),
-    finalName !== "" && (isSimple || (password.length >= 8 && password === password2 && noted)),
+    finalName !== "" && (isSimple || Boolean(edit) || (password.length >= 8 && password === password2 && noted)),
   ];
+
+  // Ce que la modification change vraiment (pour prévenir, et proposer de lancer le plan).
+  const moved = Boolean(edit && repoDir && !samePath(repoDir, edit.repoDir));
+  const added = edit ? sources.filter((s) => !edit.sources.some((o) => samePath(o, s))) : [];
+  const removed = edit ? edit.sources.filter((o) => !sources.some((s) => samePath(o, s))) : [];
+  const needsRun = moved || added.length > 0;
 
   function toggleSource(path: string) {
     setSources((s) => (s.includes(path) ? s.filter((x) => x !== path) : [...s, path]));
@@ -233,9 +265,22 @@ export default function Wizard({
     if (!kind) return;
     setBusy(true);
     setError(null);
+    const plan = {
+      name: finalName,
+      repoDir,
+      sources,
+      schedule,
+      versions: isSimple ? versions : null,
+      retention: isSimple ? null : retention,
+    };
     try {
+      if (edit) {
+        const job = await invoke<Job>("job_update", { jobId: edit.id, changes: plan });
+        onCreated(job, needsRun && runNow);
+        return;
+      }
       const job = await invoke<Job>("job_create", {
-        new: { kind, name: finalName, repoDir, sources, schedule, password: isSimple ? "" : password },
+        new: { kind, ...plan, password: isSimple ? "" : password },
       });
       onCreated(job, when === "once" || runNow);
     } catch (e) {
@@ -246,29 +291,41 @@ export default function Wizard({
 
   const otherSources = sources.filter((s) => !suggested.some((x) => x.path === s));
   const last = step === STEPS.length - 1;
-  const createLabel =
-    when === "once" ? (isSimple ? "Créer et copier maintenant" : "Créer et sauvegarder maintenant") : "Créer";
+  const createLabel = edit
+    ? "Enregistrer"
+    : when === "once"
+      ? isSimple ? "Créer et copier maintenant" : "Créer et sauvegarder maintenant"
+      : "Créer";
+  const editLink = (target: number) => (
+    <button className="link" onClick={() => setStep(target)}>
+      Modifier
+    </button>
+  );
 
   return (
     <div className="overlay" role="dialog" aria-modal="true" aria-labelledby="wizard-title">
       <div className="wizard">
         <header className="wizard-head">
           <h2 id="wizard-title">
-            {kind ? `Nouvelle ${KIND_LABEL[kind].toLowerCase()}` : "Nouvelle sauvegarde"}
+            {edit
+              ? `Modifier « ${edit.name} »`
+              : kind ? `Nouvelle ${KIND_LABEL[kind].toLowerCase()}` : "Nouvelle sauvegarde"}
           </h2>
           <button className="icon-btn" onClick={onClose} disabled={busy} aria-label="Fermer">
             <IconClose />
           </button>
         </header>
 
-        <ol className="stepper">
-          {STEPS.map((label, i) => (
-            <li key={label} className={i === step ? "current" : i < step ? "done" : ""}>
-              <span className="dot">{i < step ? <IconCheck size={14} /> : i + 1}</span>
-              <span className="step-label">{label}</span>
-            </li>
-          ))}
-        </ol>
+        {!edit && (
+          <ol className="stepper">
+            {STEPS.map((label, i) => (
+              <li key={label} className={i === step ? "current" : i < step ? "done" : ""}>
+                <span className="dot">{i < step ? <IconCheck size={14} /> : i + 1}</span>
+                <span className="step-label">{label}</span>
+              </li>
+            ))}
+          </ol>
+        )}
 
         <div className="wizard-body">
           {step === 0 && (
@@ -357,6 +414,15 @@ export default function Wizard({
               <p className="hint">Branche ton disque externe s'il ne s'affiche pas, puis clique sur « Actualiser ».</p>
 
               <div className="drives">
+                {edit && (
+                  <button className={`drive ${dest?.type === "current" ? "selected" : ""}`} onClick={() => setDest({ type: "current" })}>
+                    <span className="drive-icon"><IconCheck size={22} /></span>
+                    <span className="drive-main">
+                      <strong>Garder la destination actuelle</strong>
+                      <span className="muted small" title={edit.repoDir}>{edit.repoDir}</span>
+                    </span>
+                  </button>
+                )}
                 {drives === null && <p className="hint">Recherche des disques…</p>}
                 {clouds && clouds.length > 0 && plainDrives && plainDrives.length > 0 && (
                   <p className="drives-group first">Disques</p>
@@ -485,8 +551,12 @@ export default function Wizard({
                 <label className={`option ${when === "once" ? "selected" : ""}`}>
                   <input type="radio" name="when" checked={when === "once"} onChange={() => setWhen("once")} />
                   <span>
-                    <strong>Une seule fois, maintenant</strong>
-                    <span className="muted small">Tu pourras la refaire quand tu veux depuis le tableau de bord.</span>
+                    <strong>{edit ? "Seulement quand je la lance" : "Une seule fois, maintenant"}</strong>
+                    <span className="muted small">
+                      {edit
+                        ? "Plus rien d'automatique : tu la lances depuis le tableau de bord."
+                        : "Tu pourras la refaire quand tu veux depuis le tableau de bord."}
+                    </span>
                   </span>
                 </label>
                 <label className={`option ${when === "daily" ? "selected" : ""}`}>
@@ -536,7 +606,7 @@ export default function Wizard({
                 placeholder="Mes documents"
               />
 
-              {!isSimple && (
+              {!isSimple && !edit && (
                 <>
                   <label className="field-label" htmlFor="pw1">Mot de passe (8 caractères minimum)</label>
                   <div className="pw-row">
@@ -568,12 +638,17 @@ export default function Wizard({
                 <dd title={sources.join("\n")}>
                   {sources.map((s) => suggested.find((x) => x.path === s)?.label ?? baseName(s)).join(", ")}
                   {size ? ` · ${formatSize(size.bytes)}` : ""}
+                  {edit && <> {editLink(1)}</>}
                 </dd>
                 <dt>Destination</dt>
-                <dd title={repoDir}>{repoDir}</dd>
+                <dd title={repoDir}>
+                  {repoDir}
+                  {edit && <> {editLink(2)}</>}
+                </dd>
                 <dt>Fréquence</dt>
                 <dd>
-                  {when === "once" ? "Une seule fois" : describeSchedule(schedule)}
+                  {when === "once" ? (edit ? "Quand tu la lances" : "Une seule fois") : describeSchedule(schedule)}
+                  {edit && <> {editLink(3)}</>}
                   {skipFrequency && (
                     <>
                       {" "}
@@ -591,18 +666,49 @@ export default function Wizard({
                 </dd>
               </dl>
 
-              {isSimple && (
+              {kind && (
+                <VersionOptions
+                  kind={kind}
+                  schedule={schedule.kind}
+                  versions={versions}
+                  retention={retention}
+                  onVersions={setVersions}
+                  onRetention={setRetention}
+                  previous={edit}
+                />
+              )}
+
+              {moved && (
+                <p className="callout warn">
+                  La {isSimple ? "copie" : "sauvegarde"} repartira de zéro dans le nouveau dossier.
+                  L'ancien n'est ni déplacé ni effacé.
+                  {!isSimple && " Le mot de passe reste le même ; les anciennes versions se retrouvent par « Récupérer », puis « Un disque de sauvegarde »."}
+                </p>
+              )}
+              {removed.length > 0 && (
+                <p className="callout">
+                  Retiré : {removed.map(baseName).join(", ")}.{" "}
+                  {isSimple
+                    ? "La copie déjà faite reste sur la destination, mais n'est plus mise à jour."
+                    : "Les versions déjà sauvegardées restent sur la destination, mais ne sont plus listées dans ce plan (« Récupérer », puis « Un disque de sauvegarde »)."}
+                </p>
+              )}
+
+              {isSimple && !edit && (
                 <p className="callout">
                   Les fichiers sont copiés en clair : quiconque a accès au disque peut les lire. Si
                   la copie est refaite, elle reproduit tes modifications ; les fichiers que tu
                   supprimes sont gardés 30 jours dans le dossier « _copie-simple ».
+                  {!versions && " Sans l'option ci-dessus, l'ancien contenu d'un fichier modifié est perdu."}
                 </p>
               )}
 
-              {when !== "once" && (
+              {(edit ? needsRun : when !== "once") && (
                 <label className="check">
                   <input type="checkbox" checked={runNow} onChange={(e) => setRunNow(e.currentTarget.checked)} />
-                  Faire la première {isSimple ? "copie" : "sauvegarde"} tout de suite
+                  {edit
+                    ? `${isSimple ? "Copier" : "Sauvegarder"} tout de suite après l'enregistrement`
+                    : `Faire la première ${isSimple ? "copie" : "sauvegarde"} tout de suite`}
                 </label>
               )}
 
@@ -612,19 +718,21 @@ export default function Wizard({
         </div>
 
         <footer className="wizard-foot">
-          {step > 0 && !(shortcut && step === 2) ? (
+          {edit && last ? (
+            <button onClick={onClose} disabled={busy}>Annuler</button>
+          ) : !edit && step > 0 && !(shortcut && step === 2) ? (
             <button onClick={goBack} disabled={busy}>Retour</button>
           ) : (
             <span />
           )}
           {step > 0 &&
             (last ? (
-              <button className="primary" disabled={!stepValid[step] || busy} onClick={create}>
-                {busy ? "Création…" : createLabel}
+              <button className="primary" disabled={!stepValid.every(Boolean) || busy} onClick={create}>
+                {busy ? (edit ? "Enregistrement…" : "Création…") : createLabel}
               </button>
             ) : (
               <button className="primary" disabled={!stepValid[step]} onClick={goNext}>
-                Continuer
+                {edit ? "Revenir au résumé" : "Continuer"}
               </button>
             ))}
         </footer>

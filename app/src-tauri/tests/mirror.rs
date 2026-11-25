@@ -80,7 +80,7 @@ impl Setup {
     }
 
     fn run_at(&self, label: &str, now: SystemTime) -> mirror::Report {
-        mirror::run(&self.dest, "job1", &self.sources, label, now).expect("run")
+        mirror::run(&self.dest, "job1", &self.sources, None, label, now).expect("run")
     }
 
     fn copy(&self) -> PathBuf {
@@ -231,10 +231,10 @@ fn destination_belongs_to_one_plan() {
     s.init();
 
     // Un autre plan, ou une destination sans marque (disque remplacé) : refusé.
-    let err = mirror::run(&s.dest, "autre", &s.sources, "x", SystemTime::now()).unwrap_err();
+    let err = mirror::run(&s.dest, "autre", &s.sources, None, "x", SystemTime::now()).unwrap_err();
     assert!(err.contains("n'est pas celle de ce plan"), "{err}");
     mirror::remove_marker(&s.dest, "job1");
-    let err = mirror::run(&s.dest, "job1", &s.sources, "x", SystemTime::now()).unwrap_err();
+    let err = mirror::run(&s.dest, "job1", &s.sources, None, "x", SystemTime::now()).unwrap_err();
     assert!(err.contains("n'est pas celle de ce plan"), "{err}");
     assert!(!s.copy().join("a.txt").exists(), "rien n'a été copié");
 }
@@ -252,7 +252,7 @@ fn sources_with_the_same_name_get_distinct_folders() {
 
     let dest = root.join("disque");
     mirror::init_destination(&dest, "job1", &sources).unwrap();
-    let report = mirror::run(&dest, "job1", &sources, "x", SystemTime::now()).unwrap();
+    let report = mirror::run(&dest, "job1", &sources, None, "x", SystemTime::now()).unwrap();
     assert_eq!(report.error_count, 0, "{:?}", report.errors);
     assert_eq!(read(&dest.join("Docs").join("un.txt")), "un.txt");
     assert_eq!(read(&dest.join("Docs (2)").join("deux.txt")), "deux.txt");
@@ -419,6 +419,9 @@ fn plan_status_is_recorded_like_any_other_plan() {
         sources: s.sources.clone(),
         schedule: Schedule::Daily { time: "12:00".into() },
         created_at: 0,
+        versions: None,
+        retention: None,
+        changed_at: None,
     };
     s.init();
 
@@ -458,6 +461,9 @@ fn a_plan_never_runs_twice_at_once() {
         sources: s.sources.clone(),
         schedule: Schedule::Manual,
         created_at: 0,
+        versions: None,
+        retention: None,
+        changed_at: None,
     };
     s.init();
 
@@ -492,6 +498,9 @@ fn headless_run_job_for_a_simple_plan() {
         sources: s.sources.clone(),
         schedule: Schedule::Daily { time: "12:00".into() },
         created_at: 0,
+        versions: None,
+        retention: None,
+        changed_at: None,
     };
     store.save_jobs(&[job]).unwrap();
     s.init();
@@ -538,6 +547,9 @@ fn check_alerts_cli_end_to_end() {
         sources: s.sources.clone(),
         schedule: Schedule::Daily { time: "12:00".into() },
         created_at: 0, // 1970 : sans aucune sauvegarde depuis, donc en retard
+        versions: None,
+        retention: None,
+        changed_at: None,
     };
     store.save_jobs(&[job]).unwrap();
 

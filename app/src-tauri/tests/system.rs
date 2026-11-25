@@ -17,6 +17,9 @@ fn job(id: &str, schedule: Schedule) -> Job {
         sources: vec![],
         schedule,
         created_at: 0,
+        versions: None,
+        retention: None,
+        changed_at: None,
     }
 }
 
@@ -92,6 +95,9 @@ fn headless_run_job_end_to_end() {
         sources: vec![src.to_string_lossy().into_owned()],
         schedule: Schedule::Daily { time: "12:00".into() },
         created_at: 0,
+        versions: None,
+        retention: None,
+        changed_at: None,
     };
     store.save_jobs(&[j.clone()]).unwrap();
     secrets::set(&id, pw).unwrap();

@@ -136,6 +136,46 @@ pub enum JobKind {
     Simple,
 }
 
+/// Anciennes versions gardées par une copie de fichiers (option, désactivée par défaut) :
+/// avant de remplacer un fichier modifié, l'ancien est mis de côté sur la destination.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CopyVersions {
+    /// Durée de conservation en jours ; absente : sans limite.
+    #[serde(default)]
+    pub days: Option<u32>,
+}
+
+/// Nombre de versions gardées par une sauvegarde sécurisée, quand l'utilisateur choisit
+/// autre chose que le réglage par défaut, un an (voir `Kopia::ensure_retention`). Les plus anciennes sont effacées pour de bon
+/// à la sauvegarde suivante.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Retention {
+    /// Les dernières versions, quelle que soit leur date (au moins une).
+    pub latest: u32,
+    /// Une version par jour pendant ce nombre de jours.
+    pub daily: u32,
+    pub weekly: u32,
+    pub monthly: u32,
+    pub annual: u32,
+}
+
+impl Retention {
+    pub const MAX: u32 = 1000;
+
+    pub fn validate(&self) -> Result<(), String> {
+        if self.latest == 0 {
+            return Err("Il faut garder au moins une version.".to_string());
+        }
+        let all = [self.latest, self.daily, self.weekly, self.monthly, self.annual];
+        if all.iter().any(|n| *n > Self::MAX) {
+            return Err(format!("Le nombre de versions ne peut pas dépasser {}.", Self::MAX));
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Job {
@@ -148,6 +188,16 @@ pub struct Job {
     pub sources: Vec<String>,
     pub schedule: Schedule,
     pub created_at: u64,
+    /// Copie de fichiers seulement. Absent : les fichiers modifiés sont remplacés.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub versions: Option<CopyVersions>,
+    /// Sauvegarde sécurisée seulement. Absent : un an d'historique.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retention: Option<Retention>,
+    /// Dernière modification qui relance le délai d'alerte (destination, dossiers,
+    /// fréquence).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changed_at: Option<u64>,
 }
 
 /// Résultat de la dernière exécution, et date de la dernière réussite (conservée même
@@ -166,14 +216,17 @@ pub struct RunStatus {
 pub fn overdue_message(job: &Job, status: Option<&RunStatus>, now: u64) -> Option<String> {
     let grace = job.schedule.grace_secs()?;
     let last_success = status.and_then(|s| s.last_success);
-    let reference = last_success.unwrap_or(job.created_at);
-    let age = now.saturating_sub(reference);
-    if age <= grace {
+    let since = last_success.unwrap_or(job.changed_at.unwrap_or(job.created_at));
+    // Un plan qu'on vient de modifier a de nouveau le délai normal avant d'être en retard.
+    let reference = since.max(job.changed_at.unwrap_or(0));
+    if now.saturating_sub(reference) <= grace {
         return None;
     }
-    let days = age / DAY;
+    let days = now.saturating_sub(since) / DAY;
     Some(if last_success.is_some() {
         format!("Aucune sauvegarde réussie depuis {days} jours.")
+    } else if job.changed_at.is_some() {
+        format!("Aucune sauvegarde réussie depuis la modification du plan ({days} jours).")
     } else {
         format!("Aucune sauvegarde réussie depuis la création du plan ({days} jours).")
     })
@@ -425,6 +478,9 @@ mod tests {
             sources: vec!["C:\\Docs".into()],
             schedule,
             created_at,
+            versions: None,
+            retention: None,
+            changed_at: None,
         }
     }
 

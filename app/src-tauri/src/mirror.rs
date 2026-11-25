@@ -8,6 +8,7 @@
 //!   _copie-simple/
 //!     plan-<id>.json                marque : « ces dossiers appartiennent à ce plan »
 //!     supprimés/<date heure>/...    fichiers disparus de la source, gardés 30 jours
+//!     versions/<date heure>/...     option : anciens contenus des fichiers modifiés
 //! ```
 //!
 //! Règles de sécurité (une copie qui efface est dangereuse) :
@@ -19,11 +20,14 @@
 //!   illisible, source vide alors que la copie contient des fichiers) ;
 //! - un fichier est copié sous un nom temporaire puis renommé : un disque débranché en
 //!   plein milieu ne laisse jamais un fichier tronqué à la place d'un bon fichier ;
-//! - un fichier modifié est **remplacé** (pas de versions) : un fichier abîmé ou chiffré
-//!   par un rançongiciel finit donc aussi dans la copie. C'est la limite de ce mode.
+//! - un fichier modifié est **remplacé** : un fichier abîmé ou chiffré par un rançongiciel
+//!   finit donc aussi dans la copie. C'est la limite de ce mode. Option « anciennes
+//!   versions » : l'ancien fichier est d'abord mis de côté (une fois le nouveau copié en
+//!   entier), pendant la durée choisie. Désactiver l'option n'efface rien.
 
 use crate::exclusions;
 use crate::export::{sanitize, source_name};
+use crate::store::{path_is_inside, CopyVersions};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::ffi::OsStr;
@@ -34,6 +38,7 @@ use std::time::{Duration, SystemTime};
 
 pub const META_DIR: &str = "_copie-simple";
 const TRASH_DIR: &str = "supprimés";
+pub const VERSIONS_DIR: &str = "versions";
 const TMP_SUFFIX: &str = ".copie-tmp";
 pub const TRASH_RETENTION_DAYS: u64 = 30;
 /// Tolérance sur les dates : les disques FAT arrondissent à 2 secondes.
@@ -47,6 +52,8 @@ pub struct Report {
     pub unchanged: u64,
     pub trashed: u64,
     pub bytes_copied: u64,
+    /// Anciens contenus mis de côté avant remplacement (option « anciennes versions »).
+    pub versioned: u64,
     /// Fichiers verrouillés par un autre programme (ouverts) : réessayés au prochain passage.
     pub ignored_open: Vec<String>,
     /// Fichiers disponibles seulement en ligne (OneDrive…) : jamais téléchargés par la copie.
@@ -71,6 +78,9 @@ impl Report {
             "{} copié(s), {} inchangé(s), {} mis à la corbeille.",
             self.copied, self.unchanged, self.trashed
         );
+        if self.versioned > 0 {
+            s.push_str(&format!(" {} ancienne(s) version(s) gardée(s).", self.versioned));
+        }
         if !self.ignored_open.is_empty() {
             s.push_str(&format!(
                 " {} fichier(s) ouvert(s) ignoré(s), réessayés au prochain passage.",
@@ -191,11 +201,70 @@ pub fn init_destination(dest: &Path, job_id: &str, sources: &[String]) -> Result
             .map(|(name, path)| MarkerSource { name: name.clone(), path: path.clone() })
             .collect(),
     };
-    let path = marker_path(dest, job_id);
+    write_marker(dest, &marker)
+}
+
+fn write_marker(dest: &Path, marker: &Marker) -> Result<(), String> {
+    let path = marker_path(dest, &marker.job_id);
     fs::create_dir_all(path.parent().unwrap())
         .map_err(|e| format!("Impossible de préparer la destination : {e}"))?;
-    let json = serde_json::to_vec_pretty(&marker).map_err(|e| e.to_string())?;
+    let json = serde_json::to_vec_pretty(marker).map_err(|e| e.to_string())?;
     fs::write(&path, json).map_err(|e| format!("Impossible de préparer la destination : {e}"))
+}
+
+fn read_marker(dest: &Path, job_id: &str) -> Option<Marker> {
+    let text = fs::read_to_string(marker_path(dest, job_id)).ok()?;
+    serde_json::from_str::<Marker>(&text).ok().filter(|m| m.job_id == job_id)
+}
+
+fn same_source(a: &str, b: &str) -> bool {
+    path_is_inside(a, b) && path_is_inside(b, a)
+}
+
+/// Vrai si cette destination porte déjà la marque de ce plan.
+pub fn has_marker(dest: &Path, job_id: &str) -> bool {
+    read_marker(dest, job_id).is_some()
+}
+
+/// Les dossiers du plan ont changé : la marque d'une destination déjà préparée apprend
+/// les nouveaux. Les anciennes correspondances sont gardées : un dossier retiré puis
+/// rajouté retrouve sa copie, et les noms des autres ne changent jamais. Un nouveau dossier
+/// ne se mélange jamais à un dossier non vide : il reçoit un autre nom (« Documents (2) »).
+pub fn retarget(dest: &Path, job_id: &str, sources: &[String]) -> Result<(), String> {
+    let mut marker = read_marker(dest, job_id).ok_or_else(wrong_destination)?;
+    let mut changed = false;
+    for source in sources {
+        if marker.sources.iter().any(|m| same_source(&m.path, source)) {
+            continue;
+        }
+        let base = source_name(source);
+        let mut name = base.clone();
+        let mut n = 1;
+        let taken = |name: &str, marker: &Marker| {
+            let target = dest.join(name);
+            name.eq_ignore_ascii_case(META_DIR)
+                || marker.sources.iter().any(|m| m.name.to_lowercase() == name.to_lowercase())
+                || (target.exists() && (!target.is_dir() || dir_has_entries(&target)))
+        };
+        while taken(&name, &marker) {
+            n += 1;
+            name = format!("{base} ({n})");
+        }
+        marker.sources.push(MarkerSource { name, path: source.clone() });
+        changed = true;
+    }
+    if changed { write_marker(dest, &marker) } else { Ok(()) }
+}
+
+/// Prépare une destination choisie en modifiant un plan : la sienne si elle porte déjà sa
+/// marque (retour à un ancien disque, dossier déplacé à la main), sinon comme à la
+/// création.
+pub fn adopt_destination(dest: &Path, job_id: &str, sources: &[String]) -> Result<(), String> {
+    if has_marker(dest, job_id) {
+        retarget(dest, job_id, sources)
+    } else {
+        init_destination(dest, job_id, sources)
+    }
 }
 
 /// Retire la marque (suppression du plan). Les fichiers copiés restent en place.
@@ -203,21 +272,27 @@ pub fn remove_marker(dest: &Path, job_id: &str) {
     let _ = fs::remove_file(marker_path(dest, job_id));
 }
 
-fn verify_marker(dest: &Path, job_id: &str, names: &[String]) -> Result<(), String> {
-    let wrong = || {
-        "Cette destination n'est pas celle de ce plan (disque remplacé ou dossier modifié). \
-         Rien n'a été copié ni supprimé."
-            .to_string()
-    };
-    let text = fs::read_to_string(marker_path(dest, job_id)).map_err(|_| wrong())?;
-    let marker: Marker = serde_json::from_str(&text).map_err(|_| wrong())?;
-    let stored: Vec<&str> = marker.sources.iter().map(|s| s.name.as_str()).collect();
-    let current: Vec<&str> = names.iter().map(String::as_str).collect();
-    if marker.job_id == job_id && stored == current {
-        Ok(())
-    } else {
-        Err(wrong())
-    }
+fn wrong_destination() -> String {
+    "Cette destination n'est pas celle de ce plan (disque remplacé ou dossier modifié). \
+     Rien n'a été copié ni supprimé."
+        .to_string()
+}
+
+/// Nom du dossier de destination de chaque source, tel que la marque l'a enregistré.
+/// Refuse une destination sans la marque du plan, ou qui ignore l'un de ses dossiers.
+fn marked_names(dest: &Path, job_id: &str, sources: &[String]) -> Result<Vec<String>, String> {
+    let marker = read_marker(dest, job_id).ok_or_else(wrong_destination)?;
+    sources
+        .iter()
+        .map(|source| {
+            marker
+                .sources
+                .iter()
+                .find(|m| same_source(&m.path, source))
+                .map(|m| m.name.clone())
+                .ok_or_else(wrong_destination)
+        })
+        .collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -230,6 +305,8 @@ struct Ctx<'a> {
     trash_run: &'a Path,
     /// Nom du dossier de destination en cours (premier niveau dans la corbeille).
     mapping: &'a str,
+    /// Dossier des anciennes versions de cette exécution, si l'option est activée.
+    versions_run: Option<&'a Path>,
 }
 
 impl Ctx<'_> {
@@ -282,7 +359,14 @@ fn unchanged(src: &Metadata, dst: &Metadata) -> bool {
 }
 
 /// Copie sous un nom temporaire, conserve la date de modification, puis renomme.
-fn copy_file(src: &Path, dst: &Path, src_meta: &Metadata) -> io::Result<()> {
+/// `before_replace` est appelé une fois la copie complète, juste avant qu'elle prenne la
+/// place de l'ancien fichier ; son échec laisse l'ancien en place.
+fn copy_file(
+    src: &Path,
+    dst: &Path,
+    src_meta: &Metadata,
+    before_replace: impl FnOnce() -> io::Result<()>,
+) -> io::Result<()> {
     let tmp = tmp_path(dst);
     let _ = fs::remove_file(&tmp);
     let result = (|| {
@@ -302,6 +386,7 @@ fn copy_file(src: &Path, dst: &Path, src_meta: &Metadata) -> io::Result<()> {
                 fs::set_permissions(&tmp, perms)?;
             }
         }
+        before_replace()?;
         // Le fichier remplacé peut lui-même être en lecture seule.
         if let Ok(old) = fs::metadata(dst) {
             let mut p = old.permissions();
@@ -344,6 +429,27 @@ fn trash(ctx: &mut Ctx, from: &Path, rel: &Path) -> Result<(), String> {
     }
 }
 
+/// Met de côté le fichier qui va être remplacé, sans jamais en écraser un autre : deux
+/// passages dans la même minute donnent « rapport (2).txt ».
+fn set_aside(from: &Path, to: &Path) -> io::Result<()> {
+    if let Some(parent) = to.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let mut free = to.to_path_buf();
+    let mut n = 1;
+    while free.symlink_metadata().is_ok() {
+        n += 1;
+        let mut name = to.file_stem().unwrap_or_default().to_os_string();
+        name.push(format!(" ({n})"));
+        if let Some(ext) = to.extension() {
+            name.push(".");
+            name.push(ext);
+        }
+        free = to.with_file_name(name);
+    }
+    fs::rename(from, free)
+}
+
 fn sync_file(ctx: &mut Ctx, src: &Path, dst: &Path, rel: &Path) -> Result<(), String> {
     let src_meta = match fs::metadata(src) {
         Ok(m) => m,
@@ -353,19 +459,36 @@ fn sync_file(ctx: &mut Ctx, src: &Path, dst: &Path, rel: &Path) -> Result<(), St
         ctx.report.ignored_cloud += 1;
         return Ok(());
     }
+    let mut replaces = false;
     match fs::symlink_metadata(dst) {
         Ok(dm) if dm.is_file() => {
             if unchanged(&src_meta, &dm) {
                 ctx.report.unchanged += 1;
                 return Ok(());
             }
+            replaces = true;
         }
         // Un dossier ou un raccourci occupe la place du fichier : on le met de côté.
         Ok(_) => trash(ctx, dst, rel)?,
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}
         Err(e) => return ctx.io_error(e, dst.display().to_string()),
     }
-    match copy_file(src, dst, &src_meta) {
+    let version = ctx
+        .versions_run
+        .filter(|_| replaces)
+        .map(|run| run.join(ctx.mapping).join(rel));
+    let mut kept = false;
+    let result = copy_file(src, dst, &src_meta, || {
+        if let Some(to) = &version {
+            set_aside(dst, to)?;
+            kept = true;
+        }
+        Ok(())
+    });
+    if kept {
+        ctx.report.versioned += 1;
+    }
+    match result {
         Ok(()) => {
             ctx.report.copied += 1;
             ctx.report.bytes_copied += src_meta.len();
@@ -481,11 +604,11 @@ fn move_extras_to_trash(
     Ok(())
 }
 
-/// Supprime les dossiers de corbeille plus vieux que la durée de conservation.
-pub fn purge_old_trash(dest: &Path, now: SystemTime) {
-    let root = dest.join(META_DIR).join(TRASH_DIR);
+/// Supprime les dossiers datés de `kind` (corbeille ou versions) plus vieux que `days`.
+fn purge_older_than(dest: &Path, kind: &str, days: u64, now: SystemTime) {
+    let root = dest.join(META_DIR).join(kind);
     let Ok(rd) = fs::read_dir(root) else { return };
-    let max_age = Duration::from_secs(TRASH_RETENTION_DAYS * 86_400);
+    let max_age = Duration::from_secs(days * 86_400);
     for entry in rd.flatten() {
         let Ok(meta) = entry.metadata() else { continue };
         if !meta.is_dir() {
@@ -502,19 +625,26 @@ pub fn purge_old_trash(dest: &Path, now: SystemTime) {
     }
 }
 
-/// Exécute un plan de copie simple. `run_label` nomme le dossier de corbeille de cette
-/// exécution (« 2026-11-20 16h25 »), `now` sert à la purge.
+/// Supprime les dossiers de corbeille plus vieux que la durée de conservation.
+pub fn purge_old_trash(dest: &Path, now: SystemTime) {
+    purge_older_than(dest, TRASH_DIR, TRASH_RETENTION_DAYS, now);
+}
+
+/// Exécute un plan de copie simple. `run_label` nomme les dossiers de corbeille et de
+/// versions de cette exécution (« 2026-11-20 16h25 »), `now` sert à la purge.
 ///
 /// `Ok` ne veut pas dire « tout s'est bien passé » : voir `Report::error_count`.
 pub fn run(
     dest: &Path,
     job_id: &str,
     sources: &[String],
+    versions: Option<CopyVersions>,
     run_label: &str,
     now: SystemTime,
 ) -> Result<Report, String> {
-    let names = target_names(sources);
-    verify_marker(dest, job_id, &names)?;
+    let names = marked_names(dest, job_id, sources)?;
+    let versions_run =
+        versions.map(|_| dest.join(META_DIR).join(VERSIONS_DIR).join(sanitize(run_label)));
 
     let trash_run = dest.join(META_DIR).join(TRASH_DIR).join(sanitize(run_label));
     let mut report = Report::default();
@@ -540,7 +670,12 @@ pub fn run(
             }
         }
 
-        let mut ctx = Ctx { report: &mut report, trash_run: &trash_run, mapping: name };
+        let mut ctx = Ctx {
+            report: &mut report,
+            trash_run: &trash_run,
+            mapping: name,
+            versions_run: versions_run.as_deref(),
+        };
         if let Err(fatal) = sync_dir(&mut ctx, src, &target, Path::new("")) {
             report.error(fatal);
             break;
@@ -548,6 +683,10 @@ pub fn run(
     }
 
     purge_old_trash(dest, now);
+    // Sans limite, ou option désactivée : aucune version n'est effacée.
+    if let Some(days) = versions.and_then(|v| v.days) {
+        purge_older_than(dest, VERSIONS_DIR, u64::from(days), now);
+    }
     Ok(report)
 }
 

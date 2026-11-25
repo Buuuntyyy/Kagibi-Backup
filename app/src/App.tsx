@@ -24,6 +24,7 @@ import {
   isCovered,
   health,
   isAutomatic,
+  joinPath,
   needsAttention,
   nextRun,
   upcoming,
@@ -33,6 +34,7 @@ import {
   IconClock,
   IconCopy,
   IconDownload,
+  IconEdit,
   IconExternal,
   IconHelp,
   IconHome,
@@ -340,11 +342,15 @@ function JobTile({
   onRecover,
   onDelete,
   onReschedule,
+  onEdit,
+  onVersions,
 }: {
   job: Job;
   running: boolean;
   onRun: () => void;
   onRecover: () => void;
+  onEdit: () => void;
+  onVersions: () => void;
   onDelete: () => void;
   onReschedule: () => void;
 }) {
@@ -378,6 +384,15 @@ function JobTile({
         <dd title={job.sources.join("\n")}>{job.sources.map(baseName).join(", ")}</dd>
         <dt>Vers</dt>
         <dd title={job.repoDir}>{job.repoDir}</dd>
+        {job.versions && (
+          <>
+            <dt>Versions</dt>
+            <dd>
+              {job.versions.days ? `gardées ${job.versions.days === 365 ? "1 an" : `${job.versions.days} jours`}` : "gardées sans limite"}{" "}
+              <button className="link" onClick={onVersions}>Voir</button>
+            </dd>
+          </>
+        )}
       </dl>
 
       {last && !last.ok && !running && (
@@ -407,9 +422,14 @@ function JobTile({
             <IconRestore size={16} /> Récupérer
           </button>
         )}
-        <button className="icon-btn danger" disabled={running} onClick={onDelete} aria-label={`Supprimer ${job.name}`} title="Supprimer">
-          <IconTrash size={18} />
-        </button>
+        <span className="tile-tools">
+          <button className="icon-btn" disabled={running} onClick={onEdit} aria-label={`Modifier ${job.name}`} title="Modifier">
+            <IconEdit size={18} />
+          </button>
+          <button className="icon-btn danger" disabled={running} onClick={onDelete} aria-label={`Supprimer ${job.name}`} title="Supprimer">
+            <IconTrash size={18} />
+          </button>
+        </span>
       </footer>
     </article>
   );
@@ -546,7 +566,7 @@ function App() {
   const [kopiaError, setKopiaError] = useState<string | null>(null);
   const [jobs, setJobs] = useState<Job[] | null>(null);
   const [view, setView] = useState<View>("home");
-  const [wizard, setWizard] = useState<{ kind: JobKind | null; sources?: string[]; quick?: boolean } | null>(null);
+  const [wizard, setWizard] = useState<{ kind: JobKind | null; sources?: string[]; quick?: boolean; edit?: Job } | null>(null);
   const [recoverJob, setRecoverJob] = useState<string | null>(null);
   const [running, setRunning] = useState<string[]>([]);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -668,6 +688,13 @@ function App() {
     loadJobs();
   }
 
+  // Anciennes versions d'une copie : le dossier n'existe qu'après le premier remplacement.
+  function showVersions(job: Job) {
+    revealItemInDir(joinPath(job.repoDir, "_copie-simple", "versions")).catch(() =>
+      setNotice({ kind: "ok", text: "Pas encore d'ancienne version : aucun fichier modifié depuis l'activation, ou destination débranchée." }),
+    );
+  }
+
   function recover(job: Job) {
     if (job.kind === "simple") {
       revealItemInDir(job.repoDir).catch((e) => setNotice({ kind: "error", text: `Impossible d'ouvrir le dossier : ${e}` }));
@@ -762,6 +789,8 @@ function App() {
                       onRun={() => runNow(job)}
                       onRecover={() => recover(job)}
                       onDelete={() => remove(job)}
+                      onEdit={() => setWizard({ kind: job.kind, edit: job })}
+                      onVersions={() => showVersions(job)}
                       onReschedule={() => reschedule(job)}
                     />
                   ))}
@@ -792,13 +821,18 @@ function App() {
           initialSources={wizard.sources}
           quick={wizard.quick}
           lastRepoDir={lastRepoDir}
+          edit={wizard.edit}
           onClose={() => setWizard(null)}
           onCreated={(job, now) => {
+            const edited = Boolean(wizard.edit);
             setWizard(null);
             setView("home");
             loadJobs();
             if (now) runNow(job);
-            else setNotice({ kind: "ok", text: `« ${job.name} » est prête : ${describeSchedule(job.schedule).toLowerCase()}.` });
+            else {
+              const state = edited ? "est modifiée" : "est prête";
+              setNotice({ kind: "ok", text: `« ${job.name} » ${state} : ${describeSchedule(job.schedule).toLowerCase()}.` });
+            }
           }}
         />
       )}

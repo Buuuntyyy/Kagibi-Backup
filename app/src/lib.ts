@@ -16,6 +16,20 @@ export interface RunStatus {
   lastSuccess?: number | null;
 }
 
+/** Anciennes versions d'une copie ; `days` null : sans limite. */
+export interface CopyVersions {
+  days: number | null;
+}
+
+/** Nombre de versions gardées par une sauvegarde sécurisée, quand on le choisit. */
+export interface Retention {
+  latest: number;
+  daily: number;
+  weekly: number;
+  monthly: number;
+  annual: number;
+}
+
 export interface Job {
   id: string;
   kind: JobKind;
@@ -24,6 +38,8 @@ export interface Job {
   sources: string[];
   schedule: Schedule;
   createdAt: number;
+  versions?: CopyVersions | null;
+  retention?: Retention | null;
   lastRun?: RunStatus | null;
   overdue?: string | null;
   scheduled: boolean;

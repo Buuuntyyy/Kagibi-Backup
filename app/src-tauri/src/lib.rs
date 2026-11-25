@@ -3,6 +3,7 @@ pub mod browse;
 pub mod cloud;
 pub mod coverage;
 pub mod drives;
+pub mod edit;
 pub mod engine;
 pub mod exclusions;
 pub mod export;
@@ -18,7 +19,10 @@ pub mod window_icon;
 use engine::{Kopia, Snapshot};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use store::{now_secs, overdue_message, path_is_inside, Job, JobKind, RunStatus, Schedule, Store};
+use store::{
+    now_secs, overdue_message, path_is_inside, CopyVersions, Job, JobKind, Retention, RunStatus,
+    Schedule, Store,
+};
 
 /// Les versions et l'export n'existent que pour les sauvegardes protégées : une copie
 /// simple est déjà faite de fichiers ordinaires, directement dans la destination.
@@ -97,6 +101,10 @@ struct NewJob {
     /// Inutile pour une copie simple.
     #[serde(default)]
     password: String,
+    #[serde(default)]
+    versions: Option<CopyVersions>,
+    #[serde(default)]
+    retention: Option<Retention>,
 }
 
 /// Indique où se trouve Kopia.
@@ -199,7 +207,11 @@ async fn job_create(new: NewJob) -> Result<JobView, String> {
             sources: new.sources.clone(),
             schedule: new.schedule.clone(),
             created_at: now_secs(),
+            versions: new.versions,
+            retention: new.retention,
+            changed_at: None,
         };
+        runner::validate_versions(&job, &jobs)?;
 
         match job.kind {
             JobKind::Protected => {
@@ -231,6 +243,39 @@ async fn job_create(new: NewJob) -> Result<JobView, String> {
             }
             undo_setup(&job);
             return Err(e);
+        }
+        Ok(view(&store, job, now_secs()))
+    })
+    .await
+}
+
+/// Modifie un plan existant (voir `edit`) et met sa planification à jour.
+#[tauri::command]
+async fn job_update(job_id: String, changes: edit::Changes) -> Result<JobView, String> {
+    blocking(move || {
+        let store = Store::default_location()?;
+        let exe = std::env::current_exe()
+            .map_err(|e| format!("Chemin de l'application introuvable : {e}"))?;
+        let schedule = |job: &Job| {
+            if job.schedule.is_automatic() {
+                scheduler::install(&exe, job)
+            } else {
+                scheduler::uninstall(&job.id)
+            }
+        };
+        let system = edit::System {
+            schedule: &schedule,
+            password: &secrets::get,
+            kopia: Kopia::locate(),
+        };
+        let job = edit::update_job(&store, &job_id, changes, &system, now_secs())?;
+        // La surveillance suit : présente tant qu'un plan se lance seul. Best effort.
+        if has_automatic(&store.load_jobs()?) {
+            if scheduler::watchdog_state(&exe) != scheduler::TaskState::Current {
+                let _ = scheduler::install_watchdog(&exe);
+            }
+        } else {
+            let _ = scheduler::uninstall_watchdog();
         }
         Ok(view(&store, job, now_secs()))
     })
@@ -751,6 +796,7 @@ pub fn run() {
             kopia_status,
             jobs_list,
             job_create,
+            job_update,
             job_delete,
             job_run_now,
             job_reschedule,

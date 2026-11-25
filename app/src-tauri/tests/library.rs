@@ -50,9 +50,10 @@ fn open_and_export_a_backup_made_on_another_computer() {
 
     // « L'ancien ordinateur » crée le dépôt et sauvegarde.
     let old_cfg = root.join("ancien.config");
+    let old_cache = root.join("ancien.cache").to_string_lossy().into_owned();
     fs::create_dir_all(&repo).unwrap();
     raw(&bin, &old_cfg, pw, &[
-        "repository", "create", "filesystem", "--path", &repo_str,
+        "repository", "create", "filesystem", "--path", &repo_str, "--cache-directory", &old_cache,
         "--no-persist-credentials", "--override-hostname=PC-DE-MAMAN", "--override-username=maman",
     ]);
     raw(&bin, &old_cfg, pw, &["snapshot", "create", &src.to_string_lossy()]);

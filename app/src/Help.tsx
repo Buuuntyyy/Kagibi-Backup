@@ -19,8 +19,8 @@ const SECTIONS: Section[] = [
           "La sauvegarde sécurisée est le bon choix dans presque tous les cas :",
           "- elle garde les anciennes versions de tes fichiers : tu peux revenir en arrière après une erreur, une suppression ou un virus ;",
           "- elle est chiffrée par ton mot de passe : quelqu'un qui trouve le disque ne peut pas lire tes fichiers ;",
-          "- elle prend peu de place, car un fichier inchangé n'est jamais enregistré deux fois.",
-          "La copie de fichiers reproduit tes dossiers tels quels, lisibles sur n'importe quel ordinateur sans l'application. Pratique pour emporter des photos ou les donner à quelqu'un, mais sans anciennes versions : un fichier abîmé remplace le bon dans la copie.",
+          "- elle prend peu de place : les données sont compressées, et un fichier inchangé n'est jamais enregistré deux fois.",
+          "La copie de fichiers reproduit tes dossiers tels quels, lisibles sur n'importe quel ordinateur sans l'application. Pratique pour emporter des photos ou les donner à quelqu'un, mais sans anciennes versions (sauf si tu actives l'option) : un fichier abîmé remplace le bon dans la copie.",
         ],
       },
       {
@@ -110,13 +110,13 @@ const SECTIONS: Section[] = [
       {
         q: "Combien de temps les anciennes versions sont-elles gardées ?",
         a: [
-          "Jusqu'à 3 ans, de moins en moins serrées avec le temps :",
+          "Un an avec le réglage par défaut, de moins en moins serrées avec le temps :",
           "- les 10 dernières versions, quelles que soient leurs dates ;",
           "- une par jour sur la dernière semaine ;",
           "- une par semaine sur le dernier mois ;",
-          "- une par mois sur les 2 dernières années ;",
-          "- une par an sur les 3 dernières années.",
+          "- une par mois sur la dernière année.",
           "Les versions plus anciennes sont effacées automatiquement pour libérer de la place.",
+          "Tu peux changer cela pour chaque sauvegarde, à sa création ou en la modifiant : à la question « Jusqu'où veux-tu pouvoir revenir en arrière ? », choisis 1 mois, 6 mois, 1 an (conseillé), 3 ans ou 10 ans. La frise en dessous montre ce que tu pourras retrouver. Plus tu remontes loin, plus la sauvegarde prend de place. Si tu choisis plus court qu'avant, les versions en trop sont effacées pour de bon à la sauvegarde suivante.",
         ],
       },
       {
@@ -124,6 +124,7 @@ const SECTIONS: Section[] = [
         a: [
           "Les fichiers sont directement dans le dossier de destination : ouvre-le avec l'Explorateur (bouton « Ouvrir » de la tuile), aucun logiciel ni mot de passe n'est nécessaire.",
           "Un fichier supprimé de ton ordinateur n'est pas effacé de la copie tout de suite : il est mis de côté pendant 30 jours dans le dossier « _copie-simple\\supprimés ».",
+          "Un fichier modifié, lui, est remplacé, sauf si tu as coché « Garder les anciennes versions des fichiers modifiés » (à la création ou en modifiant la copie). L'ancien contenu est alors rangé par date dans « _copie-simple\\versions » (lien « Voir » sur la tuile), pendant la durée choisie : 30 jours, 90 jours, 1 an ou sans limite. Désactiver l'option n'efface pas les versions déjà gardées.",
         ],
       },
       {
@@ -179,6 +180,14 @@ const SECTIONS: Section[] = [
   {
     title: "Gérer mes sauvegardes",
     items: [
+      {
+        q: "Comment modifier une sauvegarde (heure, destination, dossiers) ?",
+        a: [
+          "Clique sur le crayon de sa tuile, puis sur « Modifier » à côté de ce que tu veux changer, et sur « Enregistrer ». Le nom, les dossiers, la destination, la fréquence et les versions sont modifiables. Le type et le mot de passe ne le sont pas : pour cela, crée une nouvelle sauvegarde.",
+          "Changer de destination repart de zéro dans le nouveau dossier. L'ancien n'est ni déplacé ni effacé : les anciennes versions d'une sauvegarde sécurisée se retrouvent par « Récupérer », puis « Un disque de sauvegarde ».",
+          "Un dossier retiré n'est plus mis à jour, mais ce qui a déjà été enregistré reste sur la destination.",
+        ],
+      },
       {
         q: "Supprimer une sauvegarde efface-t-il mes fichiers ?",
         a: [

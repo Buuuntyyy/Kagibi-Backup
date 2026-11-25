@@ -44,6 +44,9 @@ fn run_records_status_and_keeps_last_success() {
         ],
         schedule: Schedule::Daily { time: "12:00".into() },
         created_at: 0,
+        versions: None,
+        retention: None,
+        changed_at: None,
     };
 
     // Une exécution planifiée ne crée jamais de dépôt : sans dépôt, elle échoue.

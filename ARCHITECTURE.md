@@ -86,15 +86,26 @@ Principe : **proposer, jamais imposer**. L'utilisateur voit des catégories avec
 
 Sauvegarde protégée : règles ajoutées à la politique globale du dépôt avant chaque sauvegarde, seulement celles qui manquent (pas d'écriture inutile dans le dépôt). Un échec n'empêche pas la sauvegarde mais est ajouté à son message de résultat, seul endroit visible pour une sauvegarde planifiée. Le `CACHEDIR.TAG` n'est ouvert que s'il figure dans la liste du dossier déjà lue (pas d'ouverture à l'aveugle par dossier, coûteuse sur un disque réseau). Les versions faites avant la règle gardent ces dossiers jusqu'à leur expiration. Copie simple : un dossier exclu compte comme présent, donc une copie faite avant la règle reste en place au lieu de partir à la corbeille. L'estimation de taille de l'assistant applique les mêmes règles. Pas encore : exclusions choisies par l'utilisateur.
 
+Compression (même politique globale, même moment) : `zstd-fastest`, activée seulement si le dépôt n'en a aucune, ce qui est le réglage de Kopia à la création ; un autre choix fait sur le dépôt est respecté. Elle ne vaut que pour les données enregistrées ensuite, sans rien réenregistrer. Jusqu'au 25/11/2026 les sauvegardes n'étaient pas compressées, alors que l'interface l'annonçait.
+
 ### mirror : copie simple (fait, `mirror.rs`)
 Plan de type `simple` : pas de Kopia, pas de mot de passe, pas de trousseau. Même planification, mêmes statuts et même alerte que les plans protégés.
-- Destination : un dossier par source (`Documents/`, `Photos/`…) + `_copie-simple/` (marque d'appartenance au plan, corbeille).
+- Destination : un dossier par source (`Documents/`, `Photos/`…) + `_copie-simple/` (marque d'appartenance au plan, corbeille, versions). Les noms de dossiers viennent de la marque (correspondance chemin source → nom), jamais recalculés : ajouter ou retirer un dossier ne renomme rien, un dossier rajouté retrouve le sien.
 - Incrémental : taille + date de modification (tolérance 2 s pour FAT), date conservée. Copie sous nom temporaire puis renommage : un disque débranché en plein milieu ne laisse jamais un fichier tronqué.
 - **Jamais de suppression directe** : ce qui disparaît de la source est déplacé dans `_copie-simple/supprimés/<date>/`, purgé après 30 jours.
 - Garde-fous : refus d'un dossier de destination déjà rempli, d'une destination qui n'est pas celle du plan (disque remplacé), d'une source illisible ou vidée alors que la copie contient des fichiers. Jamais de corbeille sous un dossier source qu'on n'a pas pu lire entièrement. Destination absente = échec, jamais de création.
 - Ignorés sans faire échouer le plan : fichiers ouverts ailleurs (réessayés au passage suivant), fichiers OneDrive « en ligne seulement » (jamais téléchargés), raccourcis/liens. Disque plein : arrêt immédiat.
-- Limite assumée : un fichier modifié est **remplacé** (seuls les fichiers supprimés sont gardés), donc un fichier chiffré par un rançongiciel finit dans la copie. D'où l'avertissement dans l'interface et le conseil de la doubler d'une sauvegarde protégée.
+- Limite assumée : un fichier modifié est **remplacé**, donc un fichier chiffré par un rançongiciel finit dans la copie. D'où l'avertissement dans l'interface et le conseil de la doubler d'une sauvegarde protégée.
+- **Anciennes versions** (option par plan, désactivée par défaut, `Job::versions`) : le nouveau fichier est copié en entier, puis l'ancien est déplacé dans `_copie-simple/versions/<date>/` avant le renommage. Conservation 30 jours, 90 jours, 1 an ou sans limite ; désactiver l'option n'efface rien. Les versions comptent dans la place occupée, que l'estimation à la création ignore.
 - Estimation de la taille de la première copie et comparaison à l'espace libre du disque choisi à la création. Pas encore : barre de progression, chemins très longs non testés.
+
+### edit : modifier un plan (fait, `edit.rs`)
+Nom, dossiers, destination, fréquence et versions ; ni le type ni le mot de passe. L'interface rouvre l'assistant sur son résumé.
+- Refusé pendant que le plan tourne (même verrou que l'exécution). Ordre : planification, destination, enregistrement ; un échec remet l'ancienne planification.
+- Seuls les dossiers **ajoutés** doivent exister : changer l'heure ne demande pas de brancher le disque.
+- Destination changée : préparée comme à la création (copie : dossiers vides, ou marque du même plan reprise ; protégée : dépôt ouvert avec le mot de passe du plan, ou créé). Rien n'est déplacé ni effacé dans l'ancienne.
+- Destination changée ou dossier ajouté : le dernier résultat est oublié (il ne vaut pas pour eux). Toute modification hors nom et versions relance le délai d'alerte (`Job::changed_at`).
+- Versions d'une sauvegarde protégée (option, `Job::retention`) : politique Kopia **par dossier source**, vérifiée avant chaque sauvegarde (`Kopia::ensure_retention`, sans option : un an, soit les valeurs globales de Kopia avec 12 versions mensuelles et aucune annuelle). Si elle ne peut pas être appliquée, le dossier n'est pas sauvegardé, pour ne rien effacer à tort. Pas de règle horaire quand l'utilisateur choisit. L'interface ne propose qu'une question, « jusqu'où revenir en arrière ? » (1 mois, 6 mois, 1 an conseillé = réglage absent, 3 ans, 10 ans ; valeurs dans `VersionOptions.tsx`) avec une frise de ce qui sera retrouvable ; cinq champs chiffrés ont été essayés puis abandonnés, trop difficiles à comprendre. Deux plans protégés au même endroit sur un même dossier doivent avoir le même réglage.
 
 ### destinations
 

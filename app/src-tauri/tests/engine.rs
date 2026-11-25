@@ -2,7 +2,7 @@
 //! depuis une autre configuration, lister, restaurer, comparer.
 //! Ignoré (avec un message) si Kopia est introuvable.
 
-use app_lib::engine::Kopia;
+use app_lib::engine::{COMPRESSOR, Kopia};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -97,14 +97,14 @@ fn dependencies_and_caches_are_left_out() {
     kopia.ensure_repo(&repo, pw, true).unwrap();
     // Dépôt d'une version précédente, qui avait posé une règle depuis abandonnée.
     let obsolete = app_lib::exclusions::obsolete_kopia_ignore_rules();
-    kopia.ensure_ignore_rules(pw, &obsolete, &[]).unwrap();
-    assert!(kopia.global_ignore_rules(pw).unwrap().contains(&".gradle/".to_string()));
+    kopia.ensure_global_policy(pw, &obsolete, &[]).unwrap();
+    assert!(kopia.global_policy(pw).unwrap().ignore.contains(&".gradle/".to_string()));
 
     let rules = app_lib::exclusions::kopia_ignore_rules();
-    kopia.ensure_ignore_rules(pw, &rules, &obsolete).unwrap();
+    kopia.ensure_global_policy(pw, &rules, &obsolete).unwrap();
     // Deuxième passage (chaque sauvegarde le fait) : rien en double.
-    kopia.ensure_ignore_rules(pw, &rules, &obsolete).unwrap();
-    let present = kopia.global_ignore_rules(pw).unwrap();
+    kopia.ensure_global_policy(pw, &rules, &obsolete).unwrap();
+    let present = kopia.global_policy(pw).unwrap().ignore;
     assert_eq!(present.iter().filter(|r| *r == "node_modules/").count(), 1);
     assert!(rules.iter().all(|r| present.contains(r)));
     assert!(!present.contains(&".gradle/".to_string()), "règle abandonnée retirée");
@@ -119,6 +119,62 @@ fn dependencies_and_caches_are_left_out() {
     assert!(!out.join("projet/node_modules").exists());
     assert!(!out.join("projet/web/node_modules").exists());
     assert!(!out.join("projet/target/debug").exists(), "cache marqué : contenu laissé de côté");
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// Un dépôt déjà rempli sans compression : elle s'active à la sauvegarde suivante, sans
+/// réenregistrer ce qui y est, et un choix différent fait sur le dépôt est respecté.
+#[test]
+fn compression_is_turned_on_for_an_existing_repository() {
+    let Some(binary) = Kopia::locate() else {
+        eprintln!("Kopia introuvable : test ignoré");
+        return;
+    };
+    let root = unique_dir("compression");
+    let (src, repo, out) = (root.join("src"), root.join("repo"), root.join("out"));
+    fs::create_dir_all(&src).unwrap();
+    let pw = "mot-de-passe-de-test";
+    // Texte différent à chaque ligne : rien à dédupliquer, beaucoup à compresser.
+    let text = |tag: &str| -> String {
+        (0..200_000).map(|i| format!("{tag} ligne {i} : le même genre de texte\n")).collect()
+    };
+    fn size(dir: &Path) -> u64 {
+        fs::read_dir(dir)
+            .unwrap()
+            .flatten()
+            .map(|e| {
+                let m = e.metadata().unwrap();
+                if m.is_dir() { size(&e.path()) } else { m.len() }
+            })
+            .sum()
+    }
+
+    let kopia = Kopia::new(&binary, root.join("k.config"));
+    kopia.ensure_repo(&repo, pw, true).unwrap();
+    let old = text("ancien");
+    fs::write(src.join("ancien.txt"), &old).unwrap();
+    kopia.snapshot_create(&src, pw).unwrap();
+    assert!(size(&repo) as usize > old.len(), "enregistré sans compression");
+    let compressor = || kopia.global_policy(pw).unwrap().compressor;
+    assert!(["", "none"].contains(&compressor().as_str()), "{}", compressor());
+
+    kopia.ensure_global_policy(pw, &[], &[]).unwrap();
+    kopia.ensure_global_policy(pw, &[], &[]).unwrap();
+    assert_eq!(compressor(), COMPRESSOR);
+    // L'ancien fichier, inchangé, n'est pas réenregistré ; le nouveau prend peu de place.
+    let before = size(&repo);
+    let new = text("nouveau");
+    fs::write(src.join("nouveau.txt"), &new).unwrap();
+    kopia.snapshot_create(&src, pw).unwrap();
+    let added = (size(&repo) - before) as usize;
+    assert!(added < new.len() / 2, "ajouté {added} pour {} octets", new.len());
+
+    // Les deux se relisent, compressés ou non.
+    let snap = kopia.snapshot_list(pw).unwrap().pop().unwrap();
+    kopia.restore(&snap.id, &out, pw).unwrap();
+    assert_eq!(read(&out.join("ancien.txt")), old);
+    assert_eq!(read(&out.join("nouveau.txt")), new);
 
     let _ = fs::remove_dir_all(&root);
 }

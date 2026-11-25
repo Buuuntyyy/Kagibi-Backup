@@ -232,6 +232,9 @@ mod tests {
             sources: vec!["C:\\Docs".into()],
             schedule: Schedule::Daily { time: "12:00".into() },
             created_at,
+            versions: None,
+            retention: None,
+            changed_at: None,
         }
     }
 

@@ -113,6 +113,12 @@ export const IconDownload = (p: P) => (
   </Svg>
 );
 
+export const IconEdit = (p: P) => (
+  <Svg {...p}>
+    <path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4ZM13.5 6.5l4 4" />
+  </Svg>
+);
+
 export const IconClock = (p: P) => (
   <Svg {...p}>
     <circle cx="12" cy="12" r="8.5" />
