@@ -1,4 +1,4 @@
-// « Mon ordinateur » : ce qui est sauvegardé ou non, dossier par dossier. Chaque ligne se
+// « Mes dossiers » : ce qui est sauvegardé ou non, dossier par dossier. Chaque ligne se
 // déplie pour montrer ses vrais sous-dossiers (chargés à la demande, un niveau à la fois),
 // et un dossier non sauvegardé se sauvegarde ou se copie d'un clic.
 
@@ -37,7 +37,7 @@ export type AddFn = (paths: string[], kind?: JobKind) => void;
 // on ne le refait pas à chaque visite.
 const sizeCache = new Map<string, number>();
 
-function useSizes(paths: string[]): Record<string, number> {
+export function useSizes(paths: string[]): Record<string, number> {
   const [sizes, setSizes] = useState<Record<string, number>>({});
   const key = paths.join("\n");
   useEffect(() => {

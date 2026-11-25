@@ -18,7 +18,9 @@ import {
   Schedule,
   baseName,
   describeSchedule,
+  driveTitle,
   folderSafe,
+  jobTitle,
   formatSize,
   joinPath,
   pickFolders,
@@ -74,13 +76,6 @@ function samePath(a: string, b: string): boolean {
   return norm(a) === norm(b);
 }
 
-function driveTitle(d: Drive): string {
-  const letter = d.root.replace(/[\\/]+$/, "");
-  if (d.label) return `${d.label} (${letter})`;
-  if (d.system) return `Disque de l'ordinateur (${letter})`;
-  return d.kind === "network" ? `Lecteur réseau (${letter})` : `Disque (${letter})`;
-}
-
 function DriveIcon({ d }: { d: Drive }) {
   if (d.kind === "network") return <IconNetwork size={22} />;
   if (d.kind === "removable") return <IconUsb size={22} />;
@@ -103,11 +98,12 @@ export default function Wizard({
   quick = false,
   lastRepoDir,
   edit,
+  initialStep,
   onClose,
   onCreated,
 }: {
   initialKind: JobKind | null;
-  /** Dossiers déjà cochés (depuis « Mon ordinateur » : « Ajouter »). */
+  /** Dossiers déjà cochés (depuis la vue d'ensemble ou « Mes dossiers » : « Ajouter »). */
   initialSources?: string[];
   /** Assistant raccourci : type et dossiers connus, on part de la destination et on saute
    *  la fréquence (valeur par défaut, modifiable sur la page de confirmation). */
@@ -117,11 +113,13 @@ export default function Wizard({
   lastRepoDir?: string;
   /** Plan à modifier (le type et le mot de passe ne changent pas). */
   edit?: Job;
+  /** En modification : étape ouverte d'emblée (sinon le résumé). */
+  initialStep?: number;
   onClose: () => void;
   onCreated: (job: Job, runNow: boolean) => void;
 }) {
   const shortcut = quick && initialKind !== null && (initialSources?.length ?? 0) > 0;
-  const [step, setStep] = useState(edit ? 4 : shortcut ? 2 : initialKind ? 1 : 0);
+  const [step, setStep] = useState(edit ? initialStep ?? 4 : shortcut ? 2 : initialKind ? 1 : 0);
   const [editingFrequency, setEditingFrequency] = useState(false);
   const [kind, setKind] = useState<JobKind | null>(edit?.kind ?? initialKind);
   const [sources, setSources] = useState<string[]>(edit?.sources ?? initialSources ?? []);
@@ -308,7 +306,7 @@ export default function Wizard({
         <header className="wizard-head">
           <h2 id="wizard-title">
             {edit
-              ? `Modifier « ${edit.name} »`
+              ? `Modifier ${jobTitle(edit)}`
               : kind ? `Nouvelle ${KIND_LABEL[kind].toLowerCase()}` : "Nouvelle sauvegarde"}
           </h2>
           <button className="icon-btn" onClick={onClose} disabled={busy} aria-label="Fermer">
@@ -554,8 +552,8 @@ export default function Wizard({
                     <strong>{edit ? "Seulement quand je la lance" : "Une seule fois, maintenant"}</strong>
                     <span className="muted small">
                       {edit
-                        ? "Plus rien d'automatique : tu la lances depuis le tableau de bord."
-                        : "Tu pourras la refaire quand tu veux depuis le tableau de bord."}
+                        ? "Plus rien d'automatique : tu la lances quand tu veux."
+                        : "Tu pourras la refaire quand tu veux."}
                     </span>
                   </span>
                 </label>
@@ -682,7 +680,7 @@ export default function Wizard({
                 <p className="callout warn">
                   La {isSimple ? "copie" : "sauvegarde"} repartira de zéro dans le nouveau dossier.
                   L'ancien n'est ni déplacé ni effacé.
-                  {!isSimple && " Le mot de passe reste le même ; les anciennes versions se retrouvent par « Récupérer », puis « Un disque de sauvegarde »."}
+                  {!isSimple && " Le mot de passe reste le même ; les anciennes versions se retrouvent par « Récupérer », puis « Ouvrir un autre disque… »."}
                 </p>
               )}
               {removed.length > 0 && (
@@ -690,7 +688,7 @@ export default function Wizard({
                   Retiré : {removed.map(baseName).join(", ")}.{" "}
                   {isSimple
                     ? "La copie déjà faite reste sur la destination, mais n'est plus mise à jour."
-                    : "Les versions déjà sauvegardées restent sur la destination, mais ne sont plus listées dans ce plan (« Récupérer », puis « Un disque de sauvegarde »)."}
+                    : "Les versions déjà sauvegardées restent sur la destination, mais ne sont plus listées dans ce plan (« Récupérer », puis « Ouvrir un autre disque… »)."}
                 </p>
               )}
 

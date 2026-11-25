@@ -22,16 +22,17 @@ function Svg({ children, size = 20 }: { children: ReactNode; size?: number }) {
 
 type P = { size?: number };
 
-// Logo de Kagibi Backup, identique à src-tauri/icons/logo.svg (source des icônes).
+// Logo de Kagibi Backup, même dessin que src-tauri/icons/logo.svg (source des icônes), en
+// encre dans l'interface : les couleurs viennent du thème.
 export const Logo = ({ size = 32 }: P) => (
   <svg width={size} height={size} viewBox="0 0 120 120" aria-hidden="true">
-    <rect width="120" height="120" rx="26" fill="#2459d6" />
-    <g fill="none" stroke="#fff" strokeLinecap="round">
+    <rect width="120" height="120" rx="26" fill="var(--ink)" />
+    <g fill="none" stroke="var(--on-ink)" strokeLinecap="round">
       <path d="M41.93 26.58 A38 38 0 1 1 24.77 74.24" strokeWidth="9" />
       <circle cx="33.13" cy="33.13" r="8.5" strokeWidth="7" />
     </g>
-    <path d="M20.27 63.12 L14.57 78.37 L34.97 70.11 Z" fill="#fff" stroke="#fff" strokeWidth="2" strokeLinejoin="round" />
-    <g fill="#fff">
+    <path d="M20.27 63.12 L14.57 78.37 L34.97 70.11 Z" fill="var(--on-ink)" stroke="var(--on-ink)" strokeWidth="2" strokeLinejoin="round" />
+    <g fill="var(--on-ink)">
       <rect x="42" y="45" width="16" height="8" rx="3" />
       <rect x="42" y="50" width="36" height="26" rx="5" />
     </g>

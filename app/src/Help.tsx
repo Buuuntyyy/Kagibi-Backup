@@ -45,8 +45,8 @@ const SECTIONS: Section[] = [
       {
         q: "Comment créer ma première sauvegarde ?",
         a: [
-          "Clique sur « Nouvelle sauvegarde » dans le tableau de bord, puis laisse-toi guider : le type, les dossiers, la destination, la fréquence et, pour une sauvegarde sécurisée, le mot de passe.",
-          "Tu peux aussi partir de l'onglet « Mon ordinateur » : déplie un dossier et clique sur « Sauvegarder » ou « Copier » sur sa ligne.",
+          "Clique sur « Nouvelle sauvegarde » dans la barre de gauche, puis laisse-toi guider : le type, les dossiers, la destination, la fréquence et, pour une sauvegarde sécurisée, le mot de passe.",
+          "Tu peux aussi partir de la « Vue d'ensemble » : clique sur « Ajouter » à côté d'un dossier, ou sur « Voir les sous-dossiers » pour n'en protéger qu'une partie avec « Sauvegarder » ou « Copier ».",
         ],
       },
     ],
@@ -62,12 +62,12 @@ const SECTIONS: Section[] = [
         ],
       },
       {
-        q: "Que veulent dire les états dans « Mon ordinateur » ?",
+        q: "Que veulent dire les états des dossiers ?",
         a: [
           "- Protégé : une sauvegarde sécurisée régulière couvre ce dossier ;",
           "- Copié, sans versions : une copie régulière le couvre, sans anciennes versions ;",
           "- Bientôt sauvegardé : le plan existe, sa première sauvegarde n'a pas encore eu lieu ;",
-          "- En retard : la dernière sauvegarde réussie est trop ancienne, voir le tableau de bord ;",
+          "- En retard : la dernière sauvegarde réussie est trop ancienne, voir la « Vue d'ensemble » ;",
           "- Copie ponctuelle : copié une fois, à la demande, jamais mis à jour depuis ;",
           "- En partie : seuls certains sous-dossiers sont sauvegardés ;",
           "- Non sauvegardé : rien ne protège ce dossier.",
@@ -84,15 +84,15 @@ const SECTIONS: Section[] = [
       {
         q: "Mon disque était débranché au moment de la sauvegarde",
         a: [
-          "La sauvegarde échoue et le tableau de bord l'indique. Rien n'est écrit ailleurs : l'application ne crée jamais de dossier à la place d'un disque absent.",
-          "Rebranche le disque puis clique sur le bouton principal de la tuile (« Sauvegarder », « Copier » ou « Refaire la copie »), ou attends la prochaine sauvegarde prévue.",
+          "La sauvegarde échoue et la « Vue d'ensemble » l'indique. Rien n'est écrit ailleurs : l'application ne crée jamais de dossier à la place d'un disque absent.",
+          "Rebranche le disque puis clique sur « Sauvegarder » ou « Copier » à côté de la sauvegarde, ou attends la prochaine prévue.",
         ],
       },
       {
         q: "« La planification a disparu du système » : que faire ?",
         a: [
           "La tâche qui lance cette sauvegarde automatiquement a été retirée du Planificateur de tâches de Windows, à la main ou par un antivirus. La sauvegarde ne se lance plus toute seule, mais rien n'est perdu.",
-          "Clique sur « Réactiver » sur la tuile : la tâche est recréée avec la même fréquence.",
+          "Clique sur « Réactiver » à côté de la sauvegarde : la tâche est recréée avec la même fréquence.",
         ],
       },
     ],
@@ -103,7 +103,7 @@ const SECTIONS: Section[] = [
       {
         q: "Comment retrouver un fichier perdu ou une ancienne version ?",
         a: [
-          "Ouvre « Récupérer », choisis la sauvegarde puis « Afficher les versions ». Chaque version porte sa date : choisis celle d'avant le problème et clique sur « Récupérer ».",
+          "Ouvre « Récupérer » (ou la sauvegarde elle-même, qui montre sa frise des versions). Choisis la date d'avant le problème, le dossier où copier les fichiers (Téléchargements est proposé), puis « Récupérer cette version ».",
           "Les fichiers de cette version sont copiés dans un nouveau dossier, à l'endroit que tu indiques, lisibles dans l'Explorateur. Tu y prends ce dont tu as besoin. Tes fichiers actuels et la sauvegarde ne sont pas modifiés.",
         ],
       },
@@ -122,15 +122,15 @@ const SECTIONS: Section[] = [
       {
         q: "Et avec une copie de fichiers ?",
         a: [
-          "Les fichiers sont directement dans le dossier de destination : ouvre-le avec l'Explorateur (bouton « Ouvrir » de la tuile), aucun logiciel ni mot de passe n'est nécessaire.",
+          "Les fichiers sont directement dans le dossier de destination : ouvre-le avec l'Explorateur (« Ouvrir » sur la page de la copie ou dans « Récupérer »), aucun logiciel ni mot de passe n'est nécessaire.",
           "Un fichier supprimé de ton ordinateur n'est pas effacé de la copie tout de suite : il est mis de côté pendant 30 jours dans le dossier « _copie-simple\\supprimés ».",
-          "Un fichier modifié, lui, est remplacé, sauf si tu as coché « Garder les anciennes versions des fichiers modifiés » (à la création ou en modifiant la copie). L'ancien contenu est alors rangé par date dans « _copie-simple\\versions » (lien « Voir » sur la tuile), pendant la durée choisie : 30 jours, 90 jours, 1 an ou sans limite. Désactiver l'option n'efface pas les versions déjà gardées.",
+          "Un fichier modifié, lui, est remplacé, sauf si tu as coché « Garder les anciennes versions des fichiers modifiés » (à la création ou en modifiant la copie). L'ancien contenu est alors rangé par date dans « _copie-simple\\versions » (« Ouvrir » à côté d'« Anciennes versions » sur la page de la copie), pendant la durée choisie : 30 jours, 90 jours, 1 an ou sans limite. Désactiver l'option n'efface pas les versions déjà gardées.",
         ],
       },
       {
         q: "Mon ordinateur est en panne ou j'en ai changé",
         a: [
-          "Installe Kagibi Backup sur le nouvel ordinateur, branche le disque de sauvegarde, puis ouvre « Récupérer » et choisis « Un disque de sauvegarde ». Indique le dossier de la sauvegarde et son mot de passe : toutes les versions s'affichent, quel que soit l'ordinateur qui les a faites.",
+          "Installe Kagibi Backup sur le nouvel ordinateur, branche le disque de sauvegarde, puis ouvre « Récupérer » (sur un ordinateur sans sauvegarde, l'ouverture d'un disque est proposée d'emblée, sinon clique sur « Ouvrir un autre disque… »). Indique le dossier de la sauvegarde et son mot de passe : toutes les versions s'affichent, quel que soit l'ordinateur qui les a faites.",
         ],
       },
     ],
@@ -183,8 +183,8 @@ const SECTIONS: Section[] = [
       {
         q: "Comment modifier une sauvegarde (heure, destination, dossiers) ?",
         a: [
-          "Clique sur le crayon de sa tuile, puis sur « Modifier » à côté de ce que tu veux changer, et sur « Enregistrer ». Le nom, les dossiers, la destination, la fréquence et les versions sont modifiables. Le type et le mot de passe ne le sont pas : pour cela, crée une nouvelle sauvegarde.",
-          "Changer de destination repart de zéro dans le nouveau dossier. L'ancien n'est ni déplacé ni effacé : les anciennes versions d'une sauvegarde sécurisée se retrouvent par « Récupérer », puis « Un disque de sauvegarde ».",
+          "Clique sur la sauvegarde dans la barre de gauche, puis sur « Modifier » à côté de ce que tu veux changer, et sur « Enregistrer ». Le nom, les dossiers, la destination, la fréquence et les versions sont modifiables. Le type et le mot de passe ne le sont pas : pour cela, crée une nouvelle sauvegarde.",
+          "Changer de destination repart de zéro dans le nouveau dossier. L'ancien n'est ni déplacé ni effacé : les anciennes versions d'une sauvegarde sécurisée se retrouvent par « Récupérer », puis « Ouvrir un autre disque… ».",
           "Un dossier retiré n'est plus mis à jour, mais ce qui a déjà été enregistré reste sur la destination.",
         ],
       },
@@ -192,7 +192,7 @@ const SECTIONS: Section[] = [
         q: "Supprimer une sauvegarde efface-t-il mes fichiers ?",
         a: [
           "Non. Ce qui a déjà été enregistré sur la destination reste en place : supprime le dossier toi-même si tu veux libérer la place.",
-          "Mais pour une sauvegarde sécurisée, l'application oublie aussi son mot de passe. Pour récupérer ces fichiers plus tard (« Récupérer », puis « Un disque de sauvegarde »), il faudra le taper : vérifie que tu l'as bien noté avant de supprimer.",
+          "Mais pour une sauvegarde sécurisée, l'application oublie aussi son mot de passe. Pour récupérer ces fichiers plus tard (« Récupérer », puis « Ouvrir un autre disque… »), il faudra le taper : vérifie que tu l'as bien noté avant de supprimer.",
         ],
       },
       {

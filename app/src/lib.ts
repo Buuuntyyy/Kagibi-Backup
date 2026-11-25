@@ -255,3 +255,137 @@ export function needsAttention(job: Job): boolean {
   const h = health(job, false);
   return isAutomatic(job.schedule) && (h === "overdue" || h === "failed" || h === "unscheduled");
 }
+
+/** Tout ce qui ne va pas avec un plan : retard, raison du dernier échec, planification
+ *  disparue. */
+export function problemText(j: Job): string {
+  const parts = [
+    j.overdue,
+    j.lastRun && !j.lastRun.ok ? `La dernière a échoué. ${j.lastRun.message}` : null,
+    j.scheduled
+      ? null
+      : "La planification a disparu du système (supprimée à la main ou par un antivirus) : elle ne se lance plus toute seule.",
+  ];
+  return parts.filter(Boolean).join(" ");
+}
+
+export function capitalize(s: string): string {
+  return s.replace(/^./, (c) => c.toUpperCase());
+}
+
+/** « la sauvegarde « Bureau » », « la copie « Images » » : un nom de plan seul se confond
+ *  avec le dossier du même nom, les titres et les messages disent donc toujours de quoi il
+ *  s'agit. */
+export function jobTitle(job: Pick<Job, "kind" | "name">): string {
+  return `${job.kind === "simple" ? "la copie" : "la sauvegarde"} «\u00a0${job.name}\u00a0»`;
+}
+
+/** Termine une phrase par un seul point (« le 18 nov. » en a déjà un). */
+export function sentence(s: string): string {
+  return s.replace(/\.?$/, ".");
+}
+
+export type Tone = "ok" | "bad" | "idle" | "busy";
+
+/** État d'un plan en quelques mots, pour la barre latérale et les listes. */
+export function jobStatus(job: Job, running: boolean): { tone: Tone; text: string } {
+  const h = health(job, running);
+  if (h === "running") return { tone: "busy", text: "en cours…" };
+  if (h === "overdue") return { tone: "bad", text: "en retard" };
+  if (h === "failed") return { tone: "bad", text: "échec" };
+  if (h === "unscheduled") return { tone: "bad", text: "ne se lance plus" };
+  const manual = !isAutomatic(job.schedule);
+  if (h === "never") return { tone: "idle", text: manual ? "à la demande" : "à venir" };
+  if (manual) return { tone: "idle", text: "à la demande" };
+  return { tone: "ok", text: ago(job.lastRun?.lastSuccess ?? job.lastRun?.at ?? 0) };
+}
+
+export function isInside(child: string, parent: string): boolean {
+  const norm = (s: string) => s.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+  return norm(child) === norm(parent) || norm(child).startsWith(norm(parent) + "/");
+}
+
+export function driveTitle(d: Drive): string {
+  const letter = d.root.replace(/[\\/]+$/, "");
+  if (d.label) return `${d.label} (${letter})`;
+  if (d.system) return `Disque de l'ordinateur (${letter})`;
+  return d.kind === "network" ? `Lecteur réseau (${letter})` : `Disque (${letter})`;
+}
+
+/** Où se trouve une destination, en clair, avec la place disponible d'un disque. */
+export interface Place {
+  key: string;
+  title: string;
+  /** Chemin à l'intérieur du disque ou du dossier synchronisé. */
+  inside: string;
+  free: number | null;
+  total: number | null;
+  /** Faux : le disque n'est pas branché. */
+  present: boolean;
+  /** Disque de l'ordinateur ou branché dessus : le seul dont la place libre veut dire
+   *  quelque chose. Un dossier synchronisé annoncerait celle du disque local sous le nom
+   *  du service ; un partage réseau ou un lecteur virtuel ne sont pas des disques. */
+  physical: boolean;
+}
+
+export function placeOf(repoDir: string, drives: Drive[] | null, clouds: CloudFolder[] | null): Place {
+  const parts = (s: string) => s.split(/[\\/]+/).filter(Boolean).join(" \\ ");
+  const cloud = clouds?.find((c) => isInside(repoDir, c.path));
+  if (cloud) {
+    return {
+      key: cloud.path,
+      title: cloud.name,
+      inside: parts(repoDir.slice(cloud.path.length)),
+      free: cloud.free ?? null,
+      total: cloud.total ?? null,
+      present: true,
+      physical: false,
+    };
+  }
+  const letter = /^[A-Za-z]:/.exec(repoDir)?.[0];
+  if (letter) {
+    const key = letter.toLowerCase();
+    const drive = drives?.find((d) => d.root.toLowerCase().startsWith(key));
+    return {
+      key,
+      title: drive ? driveTitle(drive) : `Disque (${letter.toUpperCase()})`,
+      inside: parts(repoDir.slice(letter.length)),
+      free: drive?.free ?? null,
+      total: drive?.total ?? null,
+      present: drives === null || drive !== undefined,
+      physical:
+        drive?.kind !== "network" && !clouds?.some((c) => c.driveRoot?.toLowerCase().startsWith(key)),
+    };
+  }
+  return { key: repoDir, title: repoDir, inside: "", free: null, total: null, present: true, physical: false };
+}
+
+/** Date d'une version, en clair : « Aujourd'hui, 12:00 », « Lundi 23, 12:00 ». */
+export function versionDate(iso: string, now = new Date()): { day: string; time: string } {
+  const d = new Date(iso);
+  const days = dayDiff(now, d);
+  const day =
+    days === 0
+      ? "Aujourd'hui"
+      : days === 1
+        ? "Hier"
+        : days < 7
+          ? d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric" }).replace(/^./, (c) => c.toUpperCase())
+          : d.toLocaleDateString("fr-FR", {
+              day: "numeric",
+              month: "short",
+              year: d.getFullYear() === now.getFullYear() ? undefined : "numeric",
+            });
+  return { day, time: hhmm(d) };
+}
+
+/** Pour chacun des `count` derniers jours, du plus ancien à aujourd'hui : y a-t-il une
+ *  version ? */
+export function versionDays(snapshots: Snapshot[], count: number, now = new Date()): boolean[] {
+  const days = new Array<boolean>(count).fill(false);
+  for (const s of snapshots) {
+    const i = count - 1 - dayDiff(now, new Date(s.startTime));
+    if (i >= 0 && i < count) days[i] = true;
+  }
+  return days;
+}

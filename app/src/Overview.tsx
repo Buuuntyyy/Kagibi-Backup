@@ -1,0 +1,344 @@
+// Vue d'ensemble : une réponse (« suis-je protégé ? »), les sauvegardes avec leur
+// historique récent, les dossiers de l'ordinateur et les destinations. Un seul bouton plein
+// à l'écran, celui de la chose à faire.
+
+import {
+  CloudFolder,
+  CoverageEntry,
+  Drive,
+  Job,
+  JobKind,
+  LEVEL_LABEL,
+  OPTIONAL_FOLDERS,
+  ago,
+  baseName,
+  capitalize,
+  formatSize,
+  isAutomatic,
+  isCovered,
+  jobTitle,
+  needsAttention,
+  nextRun,
+  placeOf,
+  problemText,
+  sentence,
+  upcoming,
+  versionDate,
+  versionDays,
+} from "./lib";
+import { useSizes } from "./Computer";
+import { SnapState } from "./useSnapshots";
+import { retentionLabel } from "./VersionOptions";
+import { Dot, Section, Space, Strip } from "./parts";
+import { IconCopy, IconLock } from "./icons";
+
+export interface OverviewProps {
+  jobs: Job[];
+  running: string[];
+  coverage: CoverageEntry[] | null;
+  snapshots: Record<string, SnapState>;
+  drives: Drive[] | null;
+  clouds: CloudFolder[] | null;
+  onRun: (j: Job) => void;
+  onReschedule: (j: Job) => void;
+  onCreate: (k: JobKind | null) => void;
+  onAdd: (paths: string[]) => void;
+  onOpenJob: (id: string) => void;
+  onRecover: (jobId: string, snapshotId: string) => void;
+  onFolders: () => void;
+}
+
+function listNames(names: string[]): string {
+  if (names.length <= 1) return names[0] ?? "";
+  return `${names.slice(0, -1).join(", ")} et ${names[names.length - 1]}`;
+}
+
+function Headline({ jobs, running, coverage, onRun, onReschedule, onCreate, onAdd }: OverviewProps) {
+  const problems = jobs.filter(needsAttention);
+  const automatic = jobs.filter((j) => isAutomatic(j.schedule));
+  const missing = (coverage ?? []).filter(
+    (e) => e.personal && !OPTIONAL_FOLDERS.includes(e.label ?? "") && !isCovered(e),
+  );
+  const lastOk = Math.max(0, ...automatic.map((j) => j.lastRun?.lastSuccess ?? 0));
+
+  let tone: "ok" | "warn" | "bad" | "idle" | "busy";
+  let title: string;
+  let text: string;
+  let action: { label: string; run: () => void; disabled?: boolean } | null = null;
+
+  if (problems.length > 0) {
+    tone = "bad";
+    title = problems.length === 1 ? "Une sauvegarde demande ton attention" : `${problems.length} sauvegardes demandent ton attention`;
+    text = `${capitalize(listNames(problems.map(jobTitle)))}. Le détail est juste en dessous.`;
+    const only = problems.length === 1 ? problems[0] : null;
+    if (only) {
+      const busy = running.includes(only.id);
+      action = only.scheduled
+        ? { label: busy ? "En cours…" : "Relancer", run: () => onRun(only), disabled: busy }
+        : { label: "Réactiver", run: () => onReschedule(only), disabled: busy };
+    }
+  } else if (coverage === null) {
+    tone = "busy";
+    title = "Lecture de tes dossiers…";
+    text = "Un instant.";
+  } else if (missing.length > 0) {
+    tone = "warn";
+    title = missing.length === 1 ? "1 dossier n'est pas protégé en continu" : `${missing.length} dossiers ne sont pas protégés en continu`;
+    const upToDate = jobs.every((j) => j.lastRun?.ok);
+    text = `${listNames(missing.map((e) => e.label ?? baseName(e.path)))}.${upToDate ? " Tes sauvegardes sont à jour." : ""}`;
+    action = {
+      label: missing.length === 1 ? "Protéger ce dossier" : "Protéger ces dossiers",
+      run: () => onAdd(missing.map((e) => e.path)),
+    };
+  } else if (automatic.length === 0) {
+    tone = "idle";
+    title = "Aucune sauvegarde automatique";
+    text = "Tes copies ne se font que lorsque tu les lances.";
+    action = { label: "Programmer une sauvegarde", run: () => onCreate("protected") };
+  } else if (!lastOk) {
+    // Rien n'a encore réussi : on ne dit pas « protégé » trop tôt.
+    const busy = automatic.some((j) => running.includes(j.id));
+    const nexts = automatic.map((j) => nextRun(j.schedule)).filter((n): n is number => n !== null);
+    tone = busy ? "busy" : "idle";
+    title = busy ? "Première sauvegarde en cours…" : "Bientôt protégé";
+    text = busy
+      ? "La première fois peut être longue ; les suivantes seront bien plus rapides."
+      : `La première sauvegarde aura lieu ${nexts.length ? upcoming(Math.min(...nexts)) : "bientôt"}.`;
+  } else {
+    tone = "ok";
+    title = "Tes fichiers sont protégés";
+    text = sentence(`Dernière sauvegarde réussie ${ago(lastOk)}`);
+  }
+
+  return (
+    <header className="page-head">
+      <div>
+        <h1 className="headline">
+          <Dot tone={tone} />
+          {title}
+        </h1>
+        <p className="sub">{text}</p>
+      </div>
+      {action && (
+        <button className="primary" disabled={action.disabled} onClick={action.run}>
+          {action.label}
+        </button>
+      )}
+    </header>
+  );
+}
+
+function Recent({ job, state }: { job: Job; state: SnapState | undefined }) {
+  if (job.kind === "simple") {
+    return (
+      <>
+        <span className="cell-label">Dernière copie</span>
+        <span>
+          {job.lastRun?.lastSuccess ? ago(job.lastRun.lastSuccess) : "jamais"}
+          {job.versions ? ", anciennes versions gardées" : ""}
+        </span>
+      </>
+    );
+  }
+  return (
+    <>
+      <span className="cell-label">Versions des 14 derniers jours</span>
+      {!state || state.status === "loading" ? (
+        <span className="muted">Lecture…</span>
+      ) : state.status === "error" ? (
+        <span className="muted" title={state.message}>Historique illisible (disque débranché ?)</span>
+      ) : (
+        <Strip days={versionDays(state.list, 14)} />
+      )}
+    </>
+  );
+}
+
+function Backups({ jobs, running, snapshots, drives, clouds, onRun, onReschedule, onOpenJob }: OverviewProps) {
+  // Les plans à problème d'abord, puis les automatiques, puis ceux à la demande.
+  const sorted = [...jobs].sort((a, b) => {
+    const rank = (j: Job) => (needsAttention(j) ? 0 : isAutomatic(j.schedule) ? 1 : 2);
+    return rank(a) - rank(b) || a.name.localeCompare(b.name, "fr");
+  });
+  return (
+    <Section title="Mes sauvegardes">
+      <ul className="rows">
+        {sorted.map((job) => {
+          const busy = running.includes(job.id);
+          const next = nextRun(job.schedule);
+          const place = placeOf(job.repoDir, drives, clouds);
+          const simple = job.kind === "simple";
+          const failed = job.lastRun && !job.lastRun.ok;
+          return (
+            <li key={job.id} className="backup-row">
+              <button className="row-title" onClick={() => onOpenJob(job.id)}>
+                <strong>{job.name}</strong>
+                <span className="muted">
+                  {simple ? `Copie sur ${place.title}` : `${place.title}, historique ${retentionLabel(job.retention).toLowerCase()}`}
+                </span>
+              </button>
+              <div className="cell">
+                <span className="cell-label">{simple ? "Prochaine copie" : "Prochaine sauvegarde"}</span>
+                <span>{next ? upcoming(next) : "quand tu la lances"}</span>
+              </div>
+              <div className="cell wide">
+                <Recent job={job} state={snapshots[job.id]} />
+              </div>
+              {job.scheduled ? (
+                <button className="row-action" disabled={busy} onClick={() => onRun(job)}>
+                  {busy ? <span className="spinner" /> : null}
+                  {simple ? "Copier" : "Sauvegarder"}
+                </button>
+              ) : (
+                <button className="row-action" disabled={busy} onClick={() => onReschedule(job)}>
+                  Réactiver
+                </button>
+              )}
+              {!busy && (needsAttention(job) || failed) && (
+                <p className="row-problem">
+                  <Dot tone="bad" />
+                  <span>{problemText(job)}</span>
+                </p>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </Section>
+  );
+}
+
+function Folders({ jobs, coverage, onAdd, onFolders }: OverviewProps) {
+  const entries = coverage ?? [];
+  const sizes = useSizes(entries.map((e) => e.path));
+  const label = (e: CoverageEntry) => {
+    if (e.level !== "protected") return LEVEL_LABEL[e.level];
+    const job = jobs.find((j) => j.id === e.full[0]?.planId);
+    return job?.schedule.kind === "weekly" ? "Chaque semaine" : "Chaque jour";
+  };
+  return (
+    <Section
+      title="Dossiers de cet ordinateur"
+      className="grow"
+      action={<button className="link" onClick={onFolders}>Voir les sous-dossiers</button>}
+    >
+      {coverage === null ? (
+        <p className="muted empty">Lecture…</p>
+      ) : (
+        <ul className="rows">
+          {entries.map((e) => (
+            <li key={e.path} className="folder-row">
+              <span title={e.path}>{e.label ?? baseName(e.path)}</span>
+              <span className="muted num">{sizes[e.path] !== undefined ? formatSize(sizes[e.path]) : "…"}</span>
+              <span
+                className={
+                  isCovered(e) ? (e.level === "late" ? "text-bad" : "muted") : OPTIONAL_FOLDERS.includes(e.label ?? "") && e.level === "none" ? "muted" : "text-warn"
+                }
+              >
+                {label(e)}
+              </span>
+              {isCovered(e) ? (
+                <span />
+              ) : (
+                <button className="link strong" onClick={() => onAdd([e.path])} aria-label={`Ajouter ${e.label ?? baseName(e.path)}`}>
+                  Ajouter
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
+  );
+}
+
+function Side({ jobs, snapshots, drives, clouds, onRecover }: OverviewProps) {
+  // Les disques physiques qui reçoivent une sauvegarde, chacun une fois.
+  const disks = new Map(
+    jobs
+      .map((j) => placeOf(j.repoDir, drives, clouds))
+      .filter((p) => p.physical)
+      .map((p) => [p.key, p] as const),
+  );
+  // La sauvegarde sécurisée dont la dernière version est la plus récente.
+  const latest = jobs
+    .flatMap((job) => {
+      const s = snapshots[job.id];
+      return job.kind === "protected" && s?.status === "ok" && s.list.length > 0 ? [{ job, list: s.list }] : [];
+    })
+    .sort((a, b) => Date.parse(b.list[0].startTime) - Date.parse(a.list[0].startTime))[0];
+  if (disks.size === 0 && !latest) return null;
+  return (
+    <div className="side-column">
+      {[...disks.values()].slice(0, 3).map((p) => (
+        <Section key={p.key} title={`Place libre : ${p.title}`}>
+          <Space place={p} />
+        </Section>
+      ))}
+      {latest && (
+        <Section title={`Dernières versions de ${jobTitle(latest.job)}`}>
+          <ul className="rows">
+            {latest.list.slice(0, 3).map((s) => {
+              const d = versionDate(s.startTime);
+              return (
+                <li key={s.id}>
+                  <button className="version-link" onClick={() => onRecover(latest.job.id, s.id)}>
+                    <span>
+                      {d.day}, {d.time}
+                      {latest.job.sources.length > 1 && <span className="muted"> · {baseName(s.source.path)}</span>}
+                    </span>
+                    <strong>Récupérer</strong>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </Section>
+      )}
+    </div>
+  );
+}
+
+function Welcome(props: OverviewProps) {
+  return (
+    <>
+      <header className="page-head">
+        <div>
+          <h1 className="headline">Protège tes fichiers</h1>
+          <p className="sub">Choisis ce que tu veux faire. Tu pourras en ajouter d'autres ensuite.</p>
+        </div>
+      </header>
+      <div className="welcome">
+        <button onClick={() => props.onCreate("protected")}>
+          <IconLock />
+          <span>
+            <strong>Sauvegarde sécurisée</strong>
+            <span className="muted">Anciennes versions, mot de passe, automatique. Le bon choix pour se protéger.</span>
+          </span>
+        </button>
+        <button onClick={() => props.onCreate("simple")}>
+          <IconCopy />
+          <span>
+            <strong>Copie de fichiers</strong>
+            <span className="muted">Des fichiers lisibles partout, une fois ou régulièrement.</span>
+          </span>
+        </button>
+      </div>
+      <Folders {...props} />
+    </>
+  );
+}
+
+export default function Overview(props: OverviewProps) {
+  if (props.jobs.length === 0) return <Welcome {...props} />;
+  return (
+    <>
+      <Headline {...props} />
+      <Backups {...props} />
+      <div className="columns">
+        <Folders {...props} />
+        <Side {...props} />
+      </div>
+    </>
+  );
+}

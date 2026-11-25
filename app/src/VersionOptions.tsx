@@ -27,6 +27,11 @@ const REACHES: { label: string; note: string; value: Retention | null }[] = [
 
 const KEYS: (keyof Retention)[] = ["latest", "daily", "weekly", "monthly", "annual"];
 
+/** Le réglage d'un plan en deux mots : « 1 an », « Personnalisé ». */
+export function retentionLabel(r: Retention | null | undefined): string {
+  return REACHES.find((c) => sameRetention(c.value, r ?? null))?.label ?? "Personnalisé";
+}
+
 function sameRetention(a: Retention | null, b: Retention | null): boolean {
   return KEYS.every((k) => (a ?? DEFAULT_RETENTION)[k] === (b ?? DEFAULT_RETENTION)[k]);
 }
