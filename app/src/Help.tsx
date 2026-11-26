@@ -1,15 +1,51 @@
-// Aide intégrée : questions courantes, en langage simple, groupées par thème.
+// Aide intégrée : questions courantes, en langage simple, groupées par thème, en français
+// et en anglais (`HelpEnglish.ts`, mêmes questions dans le même ordre).
 //
 // Chaque réponse décrit le comportement réel de l'application : en cas de changement
-// (délais d'alerte, durée de conservation, exclusions…), mettre ce texte à jour aussi.
+// (délais d'alerte, durée de conservation, exclusions…), mettre ce texte à jour aussi,
+// **dans les deux langues**.
 // Dans une réponse, une ligne qui commence par « - » devient un élément de liste.
 
 import { useMemo, useState } from "react";
+import { ENGLISH } from "./HelpEnglish";
 
 type Item = { q: string; a: string[] };
-type Section = { title: string; items: Item[] };
+export type Section = { title: string; items: Item[] };
+type Lang = "fr" | "en";
 
-const SECTIONS: Section[] = [
+const LANG_KEY = "help-language";
+
+/** La langue choisie la dernière fois, sinon celle de Windows (français par défaut). */
+function initialLang(): Lang {
+  try {
+    const saved = localStorage.getItem(LANG_KEY);
+    if (saved === "fr" || saved === "en") return saved;
+  } catch {
+    // Stockage indisponible : la langue du système.
+  }
+  return navigator.language && !navigator.language.toLowerCase().startsWith("fr") ? "en" : "fr";
+}
+
+const WORDS = {
+  fr: {
+    title: "Aide",
+    search: "Rechercher dans l'aide (mot de passe, disque, alerte…)",
+    searchLabel: "Rechercher dans l'aide",
+    none: (q: string) => `Aucune réponse ne contient « ${q} ». Essaie un autre mot.`,
+    language: "Langue de l'aide",
+    note: null,
+  },
+  en: {
+    title: "Help",
+    search: "Search the help (password, drive, alert…)",
+    searchLabel: "Search the help",
+    none: (q: string) => `No answer contains “${q}”. Try another word.`,
+    language: "Help language",
+    note: "The app's screens are in French for now. Button and screen names are quoted in French, followed by their meaning in English.",
+  },
+};
+
+const FRENCH: Section[] = [
   {
     title: "Pour commencer",
     items: [
@@ -296,14 +332,18 @@ function Answer({ lines }: { lines: string[] }) {
 }
 
 export default function Help() {
+  const [lang, setLang] = useState<Lang>(initialLang);
   const [query, setQuery] = useState("");
   // Questions ouvertes à la main : retrouvées telles quelles quand la recherche est effacée.
   const [opened, setOpened] = useState<Set<string>>(new Set());
   const words = normalize(query).split(/\s+/).filter(Boolean);
 
+  const all = lang === "fr" ? FRENCH : ENGLISH;
+  const t = WORDS[lang];
+
   const sections = useMemo(() => {
-    if (words.length === 0) return SECTIONS;
-    return SECTIONS.map((s) => ({
+    if (words.length === 0) return all;
+    return all.map((s) => ({
       ...s,
       items: s.items.filter((it) => {
         const text = normalize([it.q, ...it.a].join(" "));
@@ -311,25 +351,44 @@ export default function Help() {
       }),
     })).filter((s) => s.items.length > 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query]);
+  }, [query, lang]);
+
+  function choose(next: Lang) {
+    setLang(next);
+    setOpened(new Set());
+    try {
+      localStorage.setItem(LANG_KEY, next);
+    } catch {
+      // Choix valable pour cette ouverture seulement.
+    }
+  }
 
   const searching = words.length > 0;
 
   return (
-    <>
+    <div lang={lang}>
+      <header className="page-head">
+        <h1>{t.title}</h1>
+        <div className="segmented" role="group" aria-label={t.language}>
+          {(["fr", "en"] as Lang[]).map((l) => (
+            <button key={l} lang={l} aria-pressed={lang === l} onClick={() => choose(l)}>
+              {l === "fr" ? "Français" : "English"}
+            </button>
+          ))}
+        </div>
+      </header>
+      {t.note && <p className="muted help-note">{t.note}</p>}
       <div className="help-search">
         <input
           type="search"
           value={query}
           onChange={(e) => setQuery(e.currentTarget.value)}
-          placeholder="Rechercher dans l'aide (mot de passe, disque, alerte…)"
-          aria-label="Rechercher dans l'aide"
+          placeholder={t.search}
+          aria-label={t.searchLabel}
         />
       </div>
 
-      {sections.length === 0 && (
-        <p className="muted">Aucune réponse ne contient « {query.trim()} ». Essaie un autre mot.</p>
-      )}
+      {sections.length === 0 && <p className="muted">{t.none(query.trim())}</p>}
 
       {sections.map((s) => (
         <section className="panel help-section" key={s.title}>
@@ -358,6 +417,6 @@ export default function Help() {
           ))}
         </section>
       ))}
-    </>
+    </div>
   );
 }

@@ -429,9 +429,6 @@ function App() {
 
         {shown === "help" && (
           <div className="narrow">
-            <header className="page-head">
-              <h1>Aide</h1>
-            </header>
             <Help />
           </div>
         )}

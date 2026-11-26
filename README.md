@@ -1,12 +1,15 @@
 # Kagibi Backup
 
+*English: [README.en.md](README.en.md)*
+
 Outil de sauvegarde simple pour Windows (et macOS, non testé), grand public. Sauvegarde
 protégée avec versions et mot de passe (moteur [Kopia](https://github.com/kopia/kopia)),
 copie simple en fichiers ordinaires, export de versions, planification et alertes.
 
 Ce fichier s'adresse aux développeurs. La documentation pour les utilisateurs est dans
-l'application elle-même, onglet « Aide » (`app/src/Help.tsx`). Le détail des choix et la
-feuille de route sont dans [ARCHITECTURE.md](ARCHITECTURE.md).
+l'application elle-même, onglet « Aide », en français et en anglais (`app/src/Help.tsx` et
+`app/src/HelpEnglish.ts`). Le détail des choix et la feuille de route sont dans
+[ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Première installation de l'environnement
 
@@ -51,7 +54,7 @@ npx tauri build
 l'option arrive à npm au lieu de Tauri.)
 
 Produit `app\src-tauri\target\release\bundle\nsis\Kagibi Backup_<version>_x64-setup.exe`
-(environ 13 Mo, Kopia compris). Installation dans **Program Files** (Windows demande une
+(environ 14 Mo, Kopia compris). Installation dans **Program Files** (Windows demande une
 autorisation administrateur une fois), en français. Application non signée : Windows
 Defender a déjà supprimé une version précédente comme logiciel suspect, voir
 « Distribution » dans [ARCHITECTURE.md](ARCHITECTURE.md). La première construction fait télécharger NSIS (l'outil qui
@@ -128,3 +131,10 @@ cargo test --test system real_toast -- --ignored   # affiche une vraie notificat
 
 Chaque test nettoie derrière lui. Variables utiles : `BACKUP_APP_DATA_DIR` (redirige les
 données de l'application) et `BACKUP_APP_NO_NOTIFY` (désactive les notifications).
+
+## Documentation en deux langues
+
+L'aide de l'application, ce README et ARCHITECTURE existent en français et en anglais. Une
+modification de l'un se reporte dans l'autre : en français `README.md`, `ARCHITECTURE.md` et
+`app/src/Help.tsx` ; en anglais `README.en.md`, `ARCHITECTURE.en.md` et
+`app/src/HelpEnglish.ts`.

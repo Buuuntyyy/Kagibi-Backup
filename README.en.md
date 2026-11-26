@@ -1,0 +1,137 @@
+# Kagibi Backup
+
+*Français : [README.md](README.md)*
+
+A simple backup tool for Windows (and macOS, untested), for the general public. Protected
+backup with versions and a password (engine: [Kopia](https://github.com/kopia/kopia)), plain
+copy as ordinary files, export of versions, scheduling and alerts.
+
+This file is for developers. User documentation lives in the app itself, in the help tab
+(« Aide »), in French and English (`app/src/Help.tsx` and `app/src/HelpEnglish.ts`). Design
+decisions and the roadmap are in [ARCHITECTURE.en.md](ARCHITECTURE.en.md). The app's screens
+are in French only for now.
+
+## Setting up the environment
+
+Requirements: Node.js and Rust.
+
+Kopia is **bundled** with the app (a Tauri "sidecar" program). It is not committed (50 MB):
+fetch it **before the first build**, otherwise Tauri refuses to compile.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\fetch-kopia.ps1
+```
+
+The script downloads the official release pinned in the script, **checks its SHA-256 sum**
+(it writes nothing if the sum is wrong), then puts the program in `app\src-tauri\binaries\`.
+Option `-ZipPath <archive>` starts from an archive already downloaded, without network. To
+change versions: edit the version and the checksum in the script (the checksum is published
+in `checksums.txt` of the Kopia release).
+
+## Developing
+
+```powershell
+cd app
+npm install
+npm run tauri dev
+```
+
+In development, the app looks for Kopia in this order: the `KOPIA_PATH` variable, Kopia
+shipped next to the executable, `binaries\` (fetched by the script), then the `PATH`. An
+installed app only uses `KOPIA_PATH` and its own Kopia: never a Kopia picked at random on
+the machine.
+
+## Building the Windows installer
+
+```powershell
+cd app
+npx tauri build
+```
+
+(Only the NSIS installer is configured in `tauri.conf.json`. Avoid
+`npm run tauri build -- --bundles nsis` in PowerShell: PowerShell drops the `--` and the
+option reaches npm instead of Tauri.)
+
+Produces `app\src-tauri\target\release\bundle\nsis\Kagibi Backup_<version>_x64-setup.exe`
+(about 14 MB, Kopia included). Installs into **Program Files** (Windows asks for
+administrator permission once), in French. The app is not signed: Windows Defender once
+removed an earlier build as suspicious software, see "Distribution" in
+[ARCHITECTURE.en.md](ARCHITECTURE.en.md). The first build makes Tauri download NSIS (the
+tool that assembles the installer) from the official `tauri-apps` repositories.
+
+On uninstall, the app's scheduled tasks are removed (not during an update); backups already
+made on drives are never touched.
+
+Not yet: code signing (Windows SmartScreen will show a warning), macOS.
+
+## Publishing an update
+
+How the app side works: see `app/src-tauri/src/updates.rs`. As long as
+`app\src-tauri\updater-key.pub` is empty, updates are disabled. **A version shipped without
+a key can never update itself**: the key and the address (`ENDPOINT` in `updates.rs`,
+provisional) must be set before the first release, and never change afterwards.
+
+**Once: create the signing key.**
+
+```powershell
+cd app
+npx tauri signer generate -w $env:USERPROFILE\.tauri\kagibi-updater.key
+```
+
+The command asks for a password and creates two files. Copy the content of
+`kagibi-updater.key.pub` into `app\src-tauri\updater-key.pub` (committed). The private key
+(`kagibi-updater.key`) stays **outside the project**; keep a safe copy of it (password
+manager and offline media): losing it permanently prevents any update of existing
+installations, leaking it lets anyone publish one.
+
+**For each version.**
+
+1. Raise `version` in `app\src-tauri\Cargo.toml` (the only place it is set:
+   `tauri.conf.json` has none, a test checks this).
+2. Build the signed installer and `latest.json`:
+
+   ```powershell
+   $env:TAURI_SIGNING_PRIVATE_KEY = "$env:USERPROFILE\.tauri\kagibi-updater.key"
+   $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = Read-Host "Key password"
+   powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Notes "What changes, in one or two sentences."
+   ```
+
+3. Upload the content of `release\<version>\`: first the installer into
+   `<folder>/<version>/`, **then** `latest.json` in place of the previous one.
+
+Installed apps see it the next time they open (then every 6 hours) and through the daily
+check at 11:00 (a notification, once per version). There is no rollback: to fix a faulty
+version, publish a higher one. Installing an older version by hand goes through an
+uninstall outside update mode, which removes the plans' tasks (the app then offers
+« Réactiver », Reactivate, for each one; observed on 25/11/2026).
+`KAGIBI_UPDATE_URL` points the check to another address, for testing (the signature is
+still checked). An `http` address is only accepted by a build made with
+`dangerousInsecureTransportProtocol` (testing only).
+
+## Tests
+
+```powershell
+cd app\src-tauri
+cargo test
+```
+
+Integration tests use the real Kopia (they are skipped with a message if it cannot be
+found). No notification is shown during tests.
+
+Tests that touch the machine (Task Scheduler, credential store, real notification) are
+ignored by default and must be run on purpose:
+
+```powershell
+cargo test --test system -- --ignored --skip real_toast
+cargo test --test system real_toast -- --ignored   # shows a real notification
+```
+
+Each test cleans up after itself. Useful variables: `BACKUP_APP_DATA_DIR` (redirects the
+app's data) and `BACKUP_APP_NO_NOTIFY` (turns notifications off).
+
+## Documentation in two languages
+
+The help in the app, this README and ARCHITECTURE exist in French and English. A change to
+one must be made to the other: French files are `README.md`, `ARCHITECTURE.md` and
+`app/src/Help.tsx`; English files are `README.en.md`, `ARCHITECTURE.en.md` and
+`app/src/HelpEnglish.ts`.

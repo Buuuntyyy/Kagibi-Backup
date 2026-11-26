@@ -1604,6 +1604,36 @@ button.back {
   margin-bottom: 20px;
 }
 
+.help-note {
+  margin: -10px 0 16px;
+}
+
+/* Deux choix côte à côte, celui en cours en encre pleine. */
+.segmented {
+  display: inline-flex;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.segmented button {
+  min-height: 30px;
+  padding: 4px 12px;
+  border: 0;
+  border-radius: 0;
+  background: var(--surface);
+  font-size: 13px;
+}
+
+.segmented button + button {
+  border-left: 1px solid var(--line-strong);
+}
+
+.segmented button[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+
 .help-section > h3 {
   padding-bottom: 8px;
   border-bottom: 1px solid var(--ink);
