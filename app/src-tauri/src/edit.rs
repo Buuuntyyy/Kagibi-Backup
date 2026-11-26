@@ -5,7 +5,7 @@
 //! destination repart d'une destination préparée comme à la création, l'ancienne reste
 //! telle quelle (et reprendre l'ancienne reste possible).
 
-use crate::engine::Kopia;
+use crate::engine::{Kopia, OTHER_PASSWORD};
 use crate::mirror;
 use crate::runner;
 use crate::store::{path_is_inside, CopyVersions, Job, JobKind, Retention, Schedule, Store};
@@ -65,23 +65,10 @@ fn prepare_repository(store: &Store, job: &Job, system: &System) -> Result<(), S
     let password = (system.password)(&job.id)?;
     let repo = Path::new(&job.repo_dir);
     let kopia = Kopia::new(binary, store.kopia_config_for(&job.repo_dir)?);
-    // Une connexion gardée d'un ancien passage ne dit plus rien d'un dossier vidé depuis.
-    if !Kopia::repo_exists(repo) {
-        kopia.forget_connection();
-    }
-    kopia
-        .ensure_repo(repo, &password, true)
-        // La connexion existante ne vérifie pas le mot de passe : la liste, si.
-        .and_then(|_| kopia.snapshot_list(&password).map(|_| ()))
-        .map_err(|e| {
-            if e == "Mot de passe incorrect." {
-                "Ce dossier contient déjà une sauvegarde protégée par un autre mot de passe. \
-                 Choisis un autre dossier."
-                    .to_string()
-            } else {
-                e
-            }
-        })
+    kopia.open_for_plan(repo, &password).map_err(|e| {
+        // Le mot de passe d'un plan ne change pas : il ne reste qu'à choisir ailleurs.
+        if e == OTHER_PASSWORD { format!("{e} Choisis un autre dossier.") } else { e }
+    })
 }
 
 /// Applique une modification. En cas d'échec, le plan et sa planification restent comme

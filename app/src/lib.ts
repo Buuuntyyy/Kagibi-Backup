@@ -16,9 +16,21 @@ export interface RunStatus {
   lastSuccess?: number | null;
 }
 
+/** « light » : un fichier inchangé est partagé entre les versions ; « full » : recopié. */
+export type CopyVersionMode = "light" | "full";
+
 /** Anciennes versions d'une copie ; `days` null : sans limite. */
 export interface CopyVersions {
   days: number | null;
+  mode: CopyVersionMode;
+}
+
+/** Une version d'une copie : un dossier daté de la destination. */
+export interface CopyVersion {
+  name: string;
+  path: string;
+  /** Création, en secondes. */
+  at: number;
 }
 
 /** Nombre de versions gardées par une sauvegarde sécurisée, quand on le choisit. */
@@ -43,6 +55,27 @@ export interface Job {
   lastRun?: RunStatus | null;
   overdue?: string | null;
   scheduled: boolean;
+}
+
+/** Compteur d'une exécution en cours (`progress.rs`). */
+export interface Progress {
+  startedAt: number;
+  /** Faux : compteur désactivé, seul le début est connu. */
+  detailed: boolean;
+  /** Les fichiers sont encore en train d'être comptés. */
+  counting: boolean;
+  filesDone: number;
+  filesTotal: number;
+  bytesDone: number;
+  bytesTotal: number;
+}
+
+/** Temps écoulé : « 12 s », « 2 min 05 s », « 1 h 12 min ». */
+export function elapsed(secs: number): string {
+  const s = Math.max(0, Math.floor(secs));
+  if (s < 60) return `${s} s`;
+  if (s < 3600) return `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")} s`;
+  return `${Math.floor(s / 3600)} h ${String(Math.floor((s % 3600) / 60)).padStart(2, "0")} min`;
 }
 
 export interface Snapshot {
@@ -94,7 +127,7 @@ export interface CoverageEntry {
 
 export const LEVEL_LABEL: Record<CoverLevel, string> = {
   protected: "Protégé",
-  copied: "Copié, sans versions",
+  copied: "Copié",
   pending: "Bientôt sauvegardé",
   late: "En retard",
   oneOff: "Copie ponctuelle",

@@ -2,7 +2,7 @@
 //! depuis une autre configuration, lister, restaurer, comparer.
 //! Ignoré (avec un message) si Kopia est introuvable.
 
-use app_lib::engine::{COMPRESSOR, Kopia};
+use app_lib::engine::{COMPRESSOR, Kopia, OTHER_PASSWORD};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -175,6 +175,37 @@ fn compression_is_turned_on_for_an_existing_repository() {
     kopia.restore(&snap.id, &out, pw).unwrap();
     assert_eq!(read(&out.join("ancien.txt")), old);
     assert_eq!(read(&out.join("nouveau.txt")), new);
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// Une sauvegarde supprimée puis recréée au même endroit : la connexion gardée ne doit pas
+/// faire accepter un autre mot de passe, sinon la nouvelle échoue à chaque passage.
+#[test]
+fn a_new_plan_checks_its_password_even_where_a_connection_remains() {
+    let Some(binary) = Kopia::locate() else {
+        eprintln!("Kopia introuvable : test ignoré");
+        return;
+    };
+    let root = unique_dir("password");
+    let (src, repo) = (root.join("src"), root.join("repo"));
+    fs::create_dir_all(&src).unwrap();
+    fs::write(src.join("a.txt"), "a").unwrap();
+    let (good, wrong) = ("le-bon-mot-de-passe", "un-autre-mot-de-passe");
+    let kopia = Kopia::new(&binary, root.join("k.config"));
+    kopia.open_for_plan(&repo, good).expect("premier plan : dépôt créé");
+
+    // La connexion est restée : `ensure_repo` ne vérifie rien.
+    assert!(kopia.ensure_repo(&repo, wrong, true).is_ok());
+    assert_eq!(kopia.open_for_plan(&repo, wrong).unwrap_err(), OTHER_PASSWORD);
+    // Refusé, puis accepté avec le bon : on peut simplement retaper.
+    assert_eq!(kopia.open_for_plan(&repo, wrong).unwrap_err(), OTHER_PASSWORD);
+    kopia.open_for_plan(&repo, good).expect("bon mot de passe");
+    kopia.snapshot_create(&src, good).expect("la sauvegarde fonctionne");
+    // Un autre plan au même endroit retrouve sa connexion après un refus.
+    assert!(kopia.open_for_plan(&repo, wrong).is_err());
+    kopia.ensure_repo(&repo, good, false).expect("reconnexion");
+    assert_eq!(kopia.snapshot_list(good).unwrap().len(), 1);
 
     let _ = fs::remove_dir_all(&root);
 }

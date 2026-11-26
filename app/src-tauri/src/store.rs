@@ -6,6 +6,7 @@
 //! - `status/<id>.json` : écrit uniquement par l'exécution d'un plan (interface ou tâche
 //!   planifiée sans fenêtre).
 
+use crate::progress::Progress;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -136,14 +137,28 @@ pub enum JobKind {
     Simple,
 }
 
-/// Anciennes versions gardées par une copie de fichiers (option, désactivée par défaut) :
-/// avant de remplacer un fichier modifié, l'ancien est mis de côté sur la destination.
+/// Forme des versions d'une copie de fichiers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum VersionMode {
+    /// « Version légère » : un fichier inchangé est partagé avec la version précédente
+    /// (lien physique), il n'occupe la place qu'une fois.
+    #[default]
+    Light,
+    /// « Copie complète » : chaque version recopie tous les fichiers.
+    Full,
+}
+
+/// Versions gardées par une copie de fichiers (option, désactivée par défaut) : un dossier
+/// daté par version dans la destination (voir `mirror/versions.rs`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CopyVersions {
-    /// Durée de conservation en jours ; absente : sans limite.
+    /// Durée sur laquelle on peut revenir en arrière, en jours ; absente : sans limite.
     #[serde(default)]
     pub days: Option<u32>,
+    #[serde(default)]
+    pub mode: VersionMode,
 }
 
 /// Nombre de versions gardées par une sauvegarde sécurisée, quand l'utilisateur choisit
@@ -266,13 +281,19 @@ pub struct Settings {
     /// Notifications du système quand une sauvegarde échoue ou n'a plus lieu.
     #[serde(default = "default_true")]
     pub notifications: bool,
+    /// Compteur d'avancement pendant les sauvegardes et copies. Il demande de compter les
+    /// fichiers avant de commencer : désactivable pour qui veut aller au plus vite.
+    #[serde(default = "default_true")]
+    pub progress: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { notifications: true }
+        Self { notifications: true, progress: true }
     }
 }
+
+const PROGRESS_SUFFIX: &str = ".progress.json";
 
 /// Deux exports terminés en même temps ne doivent pas s'écraser l'un l'autre dans
 /// `exports.json` (lecture, ajout, écriture).
@@ -421,6 +442,41 @@ impl Store {
     pub fn save_status(&self, id: &str, status: &RunStatus) -> Result<(), String> {
         let json = serde_json::to_vec_pretty(status).map_err(|e| e.to_string())?;
         write_atomic(&self.status_file(id)?, &json)
+    }
+
+    fn progress_file(&self, id: &str) -> PathBuf {
+        self.root.join("running").join(format!("{id}{PROGRESS_SUFFIX}"))
+    }
+
+    /// Fichier du compteur d'avancement d'un plan (voir `progress`).
+    pub fn progress_path(&self, id: &str) -> Option<PathBuf> {
+        valid_id(id).then(|| self.progress_file(id))
+    }
+
+    /// Le compteur de chaque plan en train de tourner, par identifiant. Un compteur resté
+    /// après un arrêt brutal (plus personne ne tient le verrou) est effacé.
+    pub fn running_progress(&self) -> std::collections::BTreeMap<String, Progress> {
+        let mut all = std::collections::BTreeMap::new();
+        let Ok(entries) = fs::read_dir(self.root.join("running")) else { return all };
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let Some(id) = name.strip_suffix(PROGRESS_SUFFIX) else { continue };
+            // Le verrou n'est essayé que pour un plan qui a un compteur ; une exécution
+            // qui démarre juste à ce moment réessaie (voir `runner::run_job`).
+            match self.lock_run(id) {
+                Ok(None) => {
+                    let read = fs::read(entry.path()).ok();
+                    if let Some(p) = read.and_then(|b| serde_json::from_slice(&b).ok()) {
+                        all.insert(id.to_string(), p);
+                    }
+                }
+                Ok(Some(_lock)) => {
+                    let _ = fs::remove_file(entry.path());
+                }
+                Err(_) => {}
+            }
+        }
+        all
     }
 
     pub fn delete_status(&self, id: &str) {

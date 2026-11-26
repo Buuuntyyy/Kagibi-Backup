@@ -8,6 +8,7 @@ import {
   Drive,
   Job,
   JobKind,
+  Progress,
   LEVEL_LABEL,
   OPTIONAL_FOLDERS,
   ago,
@@ -28,13 +29,15 @@ import {
 } from "./lib";
 import { useSizes } from "./Computer";
 import { SnapState } from "./useSnapshots";
-import { retentionLabel } from "./VersionOptions";
-import { Dot, Section, Space, Strip } from "./parts";
-import { IconCopy, IconLock } from "./icons";
+import { keepsHistory, retentionLabel } from "./VersionOptions";
+import { Counter, Dot, Section, Space, Strip } from "./parts";
+import { IconCopy, IconLock, IconPlus } from "./icons";
 
 export interface OverviewProps {
   jobs: Job[];
   running: string[];
+  /** Compteurs des plans en cours, par identifiant. */
+  progress: Record<string, Progress>;
   coverage: CoverageEntry[] | null;
   snapshots: Record<string, SnapState>;
   drives: Drive[] | null;
@@ -129,10 +132,12 @@ function Headline({ jobs, running, coverage, onRun, onReschedule, onCreate, onAd
 }
 
 function Recent({ job, state }: { job: Job; state: SnapState | undefined }) {
-  if (job.kind === "simple") {
+  const simple = job.kind === "simple";
+  // Sans anciennes versions, une frise des jours n'aurait rien à montrer.
+  if (simple || !keepsHistory(job.retention)) {
     return (
       <>
-        <span className="cell-label">Dernière copie</span>
+        <span className="cell-label">{simple ? "Dernière copie" : "Dernière sauvegarde"}</span>
         <span>
           {job.lastRun?.lastSuccess ? ago(job.lastRun.lastSuccess) : "jamais"}
           {job.versions ? ", anciennes versions gardées" : ""}
@@ -154,14 +159,21 @@ function Recent({ job, state }: { job: Job; state: SnapState | undefined }) {
   );
 }
 
-function Backups({ jobs, running, snapshots, drives, clouds, onRun, onReschedule, onOpenJob }: OverviewProps) {
+function Backups({ jobs, running, progress, snapshots, drives, clouds, onRun, onReschedule, onOpenJob, onCreate }: OverviewProps) {
   // Les plans à problème d'abord, puis les automatiques, puis ceux à la demande.
   const sorted = [...jobs].sort((a, b) => {
     const rank = (j: Job) => (needsAttention(j) ? 0 : isAutomatic(j.schedule) ? 1 : 2);
     return rank(a) - rank(b) || a.name.localeCompare(b.name, "fr");
   });
   return (
-    <Section title="Mes sauvegardes">
+    <Section
+      title="Mes sauvegardes"
+      action={
+        <button className="small-btn" onClick={() => onCreate(null)}>
+          <IconPlus size={14} /> Nouvelle sauvegarde
+        </button>
+      }
+    >
       <ul className="rows">
         {sorted.map((job) => {
           const busy = running.includes(job.id);
@@ -174,7 +186,11 @@ function Backups({ jobs, running, snapshots, drives, clouds, onRun, onReschedule
               <button className="row-title" onClick={() => onOpenJob(job.id)}>
                 <strong>{job.name}</strong>
                 <span className="muted">
-                  {simple ? `Copie sur ${place.title}` : `${place.title}, historique ${retentionLabel(job.retention).toLowerCase()}`}
+                  {simple
+                    ? `Copie sur ${place.title}`
+                    : keepsHistory(job.retention)
+                      ? `${place.title}, historique ${retentionLabel(job.retention).toLowerCase()}`
+                      : `${place.title}, sans anciennes versions`}
                 </span>
               </button>
               <div className="cell">
@@ -193,6 +209,12 @@ function Backups({ jobs, running, snapshots, drives, clouds, onRun, onReschedule
                 <button className="row-action" disabled={busy} onClick={() => onReschedule(job)}>
                   Réactiver
                 </button>
+              )}
+              {busy && (
+                <p className="row-progress">
+                  <Dot tone="busy" />
+                  <Counter progress={progress[job.id]} />
+                </p>
               )}
               {!busy && (needsAttention(job) || failed) && (
                 <p className="row-problem">
@@ -276,9 +298,11 @@ function Side({ jobs, snapshots, drives, clouds, onRecover }: OverviewProps) {
         </Section>
       ))}
       {latest && (
-        <Section title={`Dernières versions de ${jobTitle(latest.job)}`}>
+        <Section
+          title={`${keepsHistory(latest.job.retention) ? "Dernières versions" : "Dernière version"} de ${jobTitle(latest.job)}`}
+        >
           <ul className="rows">
-            {latest.list.slice(0, 3).map((s) => {
+            {latest.list.slice(0, keepsHistory(latest.job.retention) ? 3 : 1).map((s) => {
               const d = versionDate(s.startTime);
               return (
                 <li key={s.id}>

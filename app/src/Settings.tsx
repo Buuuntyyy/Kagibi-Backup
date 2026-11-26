@@ -1,4 +1,4 @@
-// Réglages : alertes, version et mises à jour.
+// Réglages : alertes, compteur d'avancement, version et mises à jour.
 
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -22,13 +22,20 @@ export default function Settings({
   onCheckUpdate: () => Promise<void>;
 }) {
   const [notifications, setNotifications] = useState<boolean | null>(null);
+  const [counter, setCounter] = useState<boolean | null>(null);
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [checking, setChecking] = useState(false);
 
   useEffect(() => {
-    invoke<{ notifications: boolean }>("settings_get")
-      .then((s) => setNotifications(s.notifications))
-      .catch(() => setNotifications(true));
+    invoke<{ notifications: boolean; progress: boolean }>("settings_get")
+      .then((s) => {
+        setNotifications(s.notifications);
+        setCounter(s.progress);
+      })
+      .catch(() => {
+        setNotifications(true);
+        setCounter(true);
+      });
     invoke<AppInfo>("app_info").then(setInfo).catch(() => {});
   }, []);
 
@@ -47,6 +54,16 @@ export default function Settings({
       await invoke("settings_set_notifications", { enabled });
     } catch (e) {
       setNotifications(!enabled);
+      setNotice({ kind: "error", text: String(e) });
+    }
+  }
+
+  async function toggleCounter(enabled: boolean) {
+    setCounter(enabled);
+    try {
+      await invoke("settings_set_progress", { enabled });
+    } catch (e) {
+      setCounter(!enabled);
       setNotice({ kind: "error", text: String(e) });
     }
   }
@@ -88,6 +105,25 @@ export default function Settings({
             </span>
             <button className="link strong" onClick={test}>Envoyer</button>
           </li>
+        </ul>
+      </Section>
+      <Section title="Pendant une sauvegarde ou une copie">
+        <ul className="rows">
+          {counter !== null && (
+            <li>
+              <label className="switch-row">
+                <span>
+                  Afficher le compteur d'avancement
+                  <span className="muted">
+                    Fichiers et taille déjà traités. Ce compteur peut allonger les sauvegardes et les copies, surtout
+                    avec beaucoup de fichiers sur un disque lent ou un réseau. Désactivé, seul le temps écoulé
+                    s'affiche. S'applique à partir du prochain passage.
+                  </span>
+                </span>
+                <input type="checkbox" className="switch" checked={counter} onChange={(e) => toggleCounter(e.currentTarget.checked)} />
+              </label>
+            </li>
+          )}
         </ul>
       </Section>
       <Section title="À propos">

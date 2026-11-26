@@ -3,7 +3,7 @@
 // Pour modifier un plan, le même assistant s'ouvre sur la confirmation (le résumé), d'où
 // l'on va à l'étape à changer et d'où l'on enregistre.
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import VersionOptions from "./VersionOptions";
 import {
@@ -43,7 +43,12 @@ type Dest =
   | { type: "current" }
   | { type: "drive"; root: string }
   | { type: "cloud"; path: string }
-  | { type: "custom"; path: string };
+  /** `asIs` : le dossier choisi porte déjà une sauvegarde, on s'en sert tel quel. */
+  | { type: "custom"; path: string; asIs: boolean };
+
+/** Début du refus quand la destination porte une sauvegarde d'un autre mot de passe
+ *  (`OTHER_PASSWORD` dans `engine.rs`). */
+const OTHER_PASSWORD = "Ce dossier contient déjà une sauvegarde protégée par un autre mot de passe";
 
 /** Dossier de l'application dans un dossier synchronisé : à part des fichiers du compte. */
 const CLOUD_DIR = "Kagibi Backup";
@@ -145,6 +150,13 @@ export default function Wizard({
   const [runNow, setRunNow] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Mot de passe refusé par la destination : les champs sont vidés pour le retaper.
+  const [refused, setRefused] = useState(false);
+  const passwordField = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    // Après la fin de l'envoi : le champ ramené à l'écran, prêt à la saisie.
+    if (refused && !busy) passwordField.current?.focus();
+  }, [refused, busy]);
 
   const isSimple = kind === "simple";
 
@@ -178,7 +190,8 @@ export default function Wizard({
       .catch(() => setClouds([]));
   };
   useEffect(() => {
-    if (step === 2 && drives === null) loadDrives();
+    // Le résumé aussi : il signale une destination synchronisée en ligne.
+    if (step >= 2 && drives === null) loadDrives();
   }, [step]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Un lecteur virtuel de Google Drive est proposé comme service en ligne, pas comme disque.
@@ -211,10 +224,11 @@ export default function Wizard({
   const repoDir = useMemo(() => {
     if (!dest) return "";
     if (dest.type === "current") return edit?.repoDir ?? "";
-    if (dest.type === "custom") return dest.path;
-    // En modification, le dossier proposé garde le nom d'origine : renommer le plan ne doit
-    // pas déplacer sa destination sans qu'on le demande.
-    const leaf = [isSimple ? "Copies" : "Sauvegardes", folderSafe((edit?.name ?? finalName) || "Sauvegarde")];
+    // Chaque sauvegarde a son dossier. En modification, il garde le nom d'origine : renommer
+    // le plan ne doit pas déplacer sa destination sans qu'on le demande.
+    const own = folderSafe((edit?.name ?? finalName) || "Sauvegarde");
+    if (dest.type === "custom") return dest.asIs ? dest.path : joinPath(dest.path, own);
+    const leaf = [isSimple ? "Copies" : "Sauvegardes", own];
     if (dest.type === "cloud") return joinPath(dest.path, CLOUD_DIR, ...leaf);
     return joinPath(dest.root, ...leaf);
   }, [dest, isSimple, finalName]);
@@ -226,6 +240,8 @@ export default function Wizard({
     dest?.type === "drive" ? drives?.find((d) => d.root === dest.root) ?? null : null;
   const chosenCloud =
     dest?.type === "cloud" ? clouds?.find((c) => c.path === dest.path) ?? null : null;
+  // Y compris un dossier précis, ou la destination actuelle, placés dans un dossier synchronisé.
+  const syncedBy = repoDir ? clouds?.find((c) => isInside(repoDir, c.path))?.name : undefined;
   // Un dossier synchronisé reçoit d'abord la sauvegarde sur le disque de l'ordinateur.
   const chosenFree = chosenDrive?.free ?? chosenCloud?.free ?? null;
   const tooBig = Boolean(chosenFree != null && size && size.bytes > chosenFree);
@@ -263,6 +279,7 @@ export default function Wizard({
     if (!kind) return;
     setBusy(true);
     setError(null);
+    setRefused(false);
     const plan = {
       name: finalName,
       repoDir,
@@ -282,7 +299,13 @@ export default function Wizard({
       });
       onCreated(job, when === "once" || runNow);
     } catch (e) {
-      setError(String(e));
+      if (!edit && String(e).startsWith(OTHER_PASSWORD)) {
+        setPassword("");
+        setPassword2("");
+        setRefused(true);
+      } else {
+        setError(String(e));
+      }
       setBusy(false);
     }
   }
@@ -346,7 +369,7 @@ export default function Wizard({
                   <ul>
                     <li>Tes fichiers tels quels, lisibles partout</li>
                     <li>Une seule fois ou régulièrement</li>
-                    <li>Sans mot de passe ni anciennes versions</li>
+                    <li>Sans mot de passe, anciennes versions en option</li>
                   </ul>
                   <span className="tag muted">Pour transporter ou partager</span>
                 </button>
@@ -471,7 +494,9 @@ export default function Wizard({
                   className={`drive ${dest?.type === "custom" ? "selected" : ""}`}
                   onClick={async () => {
                     const [dir] = await pickFolders("Destination", false);
-                    if (dir) setDest({ type: "custom", path: dir });
+                    if (!dir) return;
+                    const asIs = await invoke<boolean>("is_backup_folder", { path: dir }).catch(() => false);
+                    setDest({ type: "custom", path: dir, asIs });
                   }}
                 >
                   <span className="drive-icon"><IconFolder size={22} /></span>
@@ -536,6 +561,10 @@ export default function Wizard({
               )}
               {repoDir && (
                 <p className="hint">
+                  {dest?.type === "custom" &&
+                    (dest.asIs
+                      ? "Ce dossier contient déjà une sauvegarde : il est utilisé tel quel. "
+                      : `Un dossier au nom de la ${isSimple ? "copie" : "sauvegarde"} est créé dans celui que tu as choisi. `)}
                   Dossier : <code>{repoDir}</code>
                 </p>
               )}
@@ -608,11 +637,38 @@ export default function Wizard({
                 <>
                   <label className="field-label" htmlFor="pw1">Mot de passe (8 caractères minimum)</label>
                   <div className="pw-row">
-                    <input id="pw1" type={showPassword ? "text" : "password"} value={password} onChange={(e) => setPassword(e.currentTarget.value)} autoComplete="new-password" />
+                    <input
+                      id="pw1"
+                      ref={passwordField}
+                      type={showPassword ? "text" : "password"}
+                      value={password}
+                      onChange={(e) => setPassword(e.currentTarget.value)}
+                      autoComplete="new-password"
+                      aria-invalid={refused}
+                      aria-describedby={refused ? "pw-refused" : undefined}
+                    />
                     <button className="link" onClick={() => setShowPassword((v) => !v)}>
                       {showPassword ? "Masquer" : "Afficher"}
                     </button>
                   </div>
+                  {refused && (
+                    <div id="pw-refused" className="callout bad" role="alert">
+                      <p>{OTHER_PASSWORD}.</p>
+                      <p>
+                        Rien n'a été créé. Retape le mot de passe de cette sauvegarde, ou{" "}
+                        <button
+                          className="link"
+                          onClick={() => {
+                            setRefused(false);
+                            setStep(2);
+                          }}
+                        >
+                          choisis un autre dossier
+                        </button>
+                        .
+                      </p>
+                    </div>
+                  )}
                   {password.length > 0 && (
                     <div className={`strength s${pwStrength}`}>
                       <span className="bars"><span /><span /><span /></span>
@@ -673,6 +729,9 @@ export default function Wizard({
                   onVersions={setVersions}
                   onRetention={setRetention}
                   previous={edit}
+                  moved={moved}
+                  bytes={size?.bytes}
+                  cloudName={syncedBy}
                 />
               )}
 
@@ -694,10 +753,9 @@ export default function Wizard({
 
               {isSimple && !edit && (
                 <p className="callout">
-                  Les fichiers sont copiés en clair : quiconque a accès au disque peut les lire. Si
-                  la copie est refaite, elle reproduit tes modifications ; les fichiers que tu
-                  supprimes sont gardés 30 jours dans le dossier « _copie-simple ».
-                  {!versions && " Sans l'option ci-dessus, l'ancien contenu d'un fichier modifié est perdu."}
+                  Les fichiers sont copiés en clair : quiconque a accès au disque peut les lire.
+                  {!versions &&
+                    " Si la copie est refaite, elle reproduit tes modifications ; les fichiers que tu supprimes sont gardés 30 jours dans le dossier « _copie-simple ». Sans l'option ci-dessus, l'ancien contenu d'un fichier modifié est perdu."}
                 </p>
               )}
 

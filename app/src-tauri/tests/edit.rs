@@ -4,15 +4,15 @@
 
 use app_lib::edit::{update_job, Changes, System};
 use app_lib::engine::{KeepRules, Kopia};
-use app_lib::mirror::{self, META_DIR, VERSIONS_DIR};
+use app_lib::mirror;
 use app_lib::runner::run_job;
 use app_lib::store::{
     new_job_id, overdue_message, CopyVersions, Job, JobKind, Retention, RunStatus, Schedule, Store,
+    VersionMode,
 };
 use std::cell::RefCell;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
 
 const PASSWORD: &str = "motdepasse-essai";
 const DAY: u64 = 86_400;
@@ -165,7 +165,8 @@ fn a_failed_change_leaves_the_plan_untouched() {
     assert!(s.update(&calls, |c| c.repo_dir = text(&inside)).is_err());
     let retention = Retention { latest: 3, daily: 0, weekly: 0, monthly: 0, annual: 0 };
     assert!(s.update(&calls, |c| c.retention = Some(retention)).is_err(), "copie");
-    assert!(s.update(&calls, |c| c.versions = Some(CopyVersions { days: Some(0) })).is_err());
+    let never = CopyVersions { days: Some(0), mode: VersionMode::Full };
+    assert!(s.update(&calls, |c| c.versions = Some(never)).is_err());
 
     // Pendant que le plan tourne.
     let held = s.store.lock_run("job1").unwrap().unwrap();
@@ -238,50 +239,52 @@ fn changing_the_folders_of_a_copy_never_mixes_them() {
 }
 
 #[test]
-fn copy_versions_are_kept_only_when_enabled_then_expire() {
+fn versions_can_be_turned_on_and_off_without_losing_anything() {
     let s = Setup::new("versions");
     s.job(JobKind::Simple);
     let source = s.root.join("Documents").join("a.txt");
     let disk = s.root.join("disque");
-    let versions = disk.join(META_DIR).join(VERSIONS_DIR);
     assert!(s.copy().ok);
 
-    // Désactivé (par défaut) : le fichier est remplacé, rien n'est gardé.
-    write(&source, "deuxième contenu");
-    assert!(s.copy().ok);
-    assert!(!versions.exists());
-
+    // Activées : la copie faite jusque-là devient la première version.
     let calls = RefCell::new(Vec::new());
-    s.update(&calls, |c| c.versions = Some(CopyVersions { days: Some(30) })).unwrap();
+    let light = CopyVersions { days: Some(30), mode: VersionMode::Light };
+    s.update(&calls, |c| c.versions = Some(light)).unwrap();
     assert!(s.store.load_status("job1").is_some(), "option seule : historique gardé");
-    let job = s.saved();
-    let run = |keep: Option<CopyVersions>, label: &str, now: SystemTime| {
-        mirror::run(&disk, &job.id, &job.sources, keep, label, now).unwrap()
-    };
-    // Deux remplacements dans la même minute : les deux anciens contenus sont gardés.
-    write(&source, "troisième contenu, plus long");
-    let report = run(job.versions, "2026-11-20 10h00", SystemTime::now());
-    assert_eq!((report.copied, report.versioned), (1, 1), "{:?}", report.errors);
-    assert!(report.summary().contains("1 ancienne(s) version(s)"));
-    write(&source, "4");
-    run(job.versions, "2026-11-20 10h00", SystemTime::now());
-    let kept = versions.join("2026-11-20 10h00").join("Documents");
-    assert_eq!(read(&kept.join("a.txt")), "deuxième contenu");
-    assert_eq!(read(&kept.join("a (2).txt")), "troisième contenu, plus long");
-    assert_eq!(read(&disk.join("Documents").join("a.txt")), "4");
-    // Rien de modifié : aucune version de plus. Un nouveau fichier n'en crée pas.
-    write(&s.root.join("Documents").join("neuf.txt"), "neuf");
-    assert_eq!(run(job.versions, "2026-11-20 11h00", SystemTime::now()).versioned, 0);
-    assert!(!versions.join("2026-11-20 11h00").exists());
+    write(&source, "deuxième contenu");
+    let status = s.copy();
+    assert!(status.ok, "{}", status.message);
+    assert!(status.message.contains("créée"), "{}", status.message);
+    let list = mirror::list_versions(&disk, "job1").unwrap();
+    assert_eq!(list.len(), 2);
+    assert_eq!(list[1].name, "Avant les versions");
+    let old = Path::new(&list[1].path).join("Documents").join("a.txt");
+    let newest = Path::new(&list[0].path).join("Documents").join("a.txt");
+    assert_eq!((read(&old).as_str(), read(&newest).as_str()), ("alpha", "deuxième contenu"));
+    assert!(!disk.join("Documents").exists(), "déplacée, pas dupliquée");
 
-    let later = SystemTime::now() + Duration::from_secs(31 * DAY);
-    // Sans limite : gardées. Option désactivée : rien n'est effacé non plus.
-    run(Some(CopyVersions { days: None }), "x", later);
-    run(None, "y", later);
-    assert!(kept.exists());
-    // Passé la durée choisie, elles sont effacées.
-    run(job.versions, "z", later);
-    assert!(!kept.exists());
+    // Désactivées : la copie reprend à la racine, les versions restent.
+    s.update(&calls, |c| c.versions = None).unwrap();
+    // Quelqu'un a mis ses fichiers à la place : rien n'est touché.
+    let mine = disk.join("Documents").join("à moi.txt");
+    write(&mine, "perso");
+    let status = s.copy();
+    assert!(!status.ok && status.message.contains("contient déjà des fichiers"), "{}", status.message);
+    assert_eq!(read(&mine), "perso");
+    fs::remove_file(&mine).unwrap();
+    let status = s.copy();
+    assert!(status.ok, "{}", status.message);
+    assert_eq!(read(&disk.join("Documents").join("a.txt")), "deuxième contenu");
+    assert_eq!(read(&old), "alpha");
+
+    // Réactivées : la copie du moment est de nouveau rangée dans une version.
+    s.update(&calls, |c| c.versions = Some(light)).unwrap();
+    write(&source, "troisième contenu, plus long");
+    assert!(s.copy().ok);
+    let list = mirror::list_versions(&disk, "job1").unwrap();
+    assert_eq!(list.len(), 4);
+    assert_eq!(list[1].name, "Avant les versions (2)");
+    assert_eq!(read(&old), "alpha");
 }
 
 #[test]
@@ -330,6 +333,18 @@ fn protected_plan_moves_and_applies_the_chosen_versions() {
     run(2);
     run(3);
     run(4);
+    assert_eq!(count(&first), 2);
+
+    // Anciennes versions désactivées (réglage envoyé par la fenêtre) : seule la dernière
+    // reste, les précédentes sont effacées.
+    let none = Retention { latest: 1, daily: 0, weekly: 0, monthly: 0, annual: 0 };
+    s.update(&calls, |c| c.retention = Some(none)).unwrap();
+    run(41);
+    assert_eq!(count(&first), 1);
+    run(42);
+    assert_eq!(count(&first), 1);
+    s.update(&calls, |c| c.retention = Some(two)).unwrap();
+    run(43);
     assert_eq!(count(&first), 2);
 
     // Retour au réglage par défaut (un an) : les nouvelles versions s'accumulent de nouveau.

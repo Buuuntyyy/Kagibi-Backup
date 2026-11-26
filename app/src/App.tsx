@@ -1,7 +1,7 @@
 // Fenêtre principale : la barre latérale (les écrans et les sauvegardes), l'écran choisi, et
 // ce qui les traverse (lancement d'un plan, assistant, mises à jour, messages).
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
@@ -21,6 +21,7 @@ import {
   Job,
   JobKind,
   Notice,
+  Progress,
   RunStatus,
   capitalize,
   describeSchedule,
@@ -261,6 +262,35 @@ function App() {
     loadJobs();
   }
 
+  // Compteurs des plans en cours, lus chaque seconde : les sauvegardes planifiées tournent
+  // sans la fenêtre, qui les découvre ainsi.
+  const [progress, setProgress] = useState<Record<string, Progress>>({});
+  const counted = useRef<string[]>([]);
+  useEffect(() => {
+    let stopped = false;
+    const poll = () =>
+      invoke<Record<string, Progress>>("jobs_progress")
+        .then((read) => {
+          if (stopped) return;
+          const next = read ?? {};
+          const ids = Object.keys(next);
+          // Au repos, rien ne change : pas de nouvel affichage chaque seconde.
+          setProgress((prev) => (ids.length === 0 && Object.keys(prev).length === 0 ? prev : next));
+          // Un plan vient de finir : son résultat est à relire.
+          if (counted.current.some((id) => !(id in next))) loadJobs();
+          counted.current = ids;
+        })
+        .catch(() => {});
+    poll();
+    const t = setInterval(poll, 1000);
+    return () => {
+      stopped = true;
+      clearInterval(t);
+    };
+  }, [loadJobs]);
+  // En cours : lancés d'ici, ou vus en train de tourner.
+  const busy = [...new Set([...running, ...Object.keys(progress)])];
+
   const { states: snapshots, reload } = useSnapshots(jobs);
   const open = jobs?.find((j) => j.id === openId) ?? null;
   // Une sauvegarde supprimée n'a plus de page.
@@ -305,7 +335,7 @@ function App() {
           {[...(jobs ?? [])]
             .sort((a, b) => a.name.localeCompare(b.name, "fr"))
             .map((job) => {
-              const status = jobStatus(job, running.includes(job.id));
+              const status = jobStatus(job, busy.includes(job.id));
               const current = shown === "job" && openId === job.id;
               return (
                 <button
@@ -344,7 +374,8 @@ function App() {
         {shown === "home" && jobs && (
           <Overview
             jobs={jobs}
-            running={running}
+            running={busy}
+            progress={progress}
             coverage={coverage}
             snapshots={snapshots}
             drives={drives}
@@ -363,7 +394,8 @@ function App() {
           <JobPage
             key={open.id}
             job={open}
-            running={running.includes(open.id)}
+            running={busy.includes(open.id)}
+            progress={progress[open.id]}
             snapshots={snapshots[open.id]}
             drives={drives}
             clouds={clouds}

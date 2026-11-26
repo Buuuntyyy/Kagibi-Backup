@@ -10,7 +10,8 @@
 use crate::store::Retention;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::io::Read;
+use std::process::{Command, ExitStatus, Output, Stdio};
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -94,7 +95,7 @@ fn bundled_in(dir: &Path) -> Option<PathBuf> {
 /// Messages clairs pour les erreurs de Kopia que l'utilisateur peut réellement rencontrer.
 fn friendly_error(stderr: &str) -> Option<&'static str> {
     if stderr.contains("invalid repository password") {
-        Some("Mot de passe incorrect.")
+        Some(WRONG_PASSWORD)
     } else {
         None
     }
@@ -112,6 +113,13 @@ pub struct GlobalPolicy {
     /// « none » : pas de compression.
     pub compressor: String,
 }
+
+const WRONG_PASSWORD: &str = "Mot de passe incorrect.";
+
+/// Refus d'un plan à un endroit qui porte déjà un dépôt d'un autre mot de passe. L'assistant
+/// reconnaît ce début de phrase pour redemander le mot de passe (`Wizard.tsx`).
+pub const OTHER_PASSWORD: &str =
+    "Ce dossier contient déjà une sauvegarde protégée par un autre mot de passe.";
 
 /// Règle de conservation telle que Kopia la décrit.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
@@ -145,6 +153,49 @@ impl From<&Retention> for KeepRules {
             keep_annual: r.annual,
         }
     }
+}
+
+/// Ce qu'une sauvegarde en cours a déjà traité d'un dossier : les fichiers lus et ceux
+/// reconnus inchangés, comptés par Kopia.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Processed {
+    pub files: u64,
+    pub bytes: u64,
+}
+
+/// Lignes d'erreur gardées d'une sauvegarde.
+const MAX_ERROR_LINES: usize = 40;
+
+/// « … 239 hashed (214.7 MB), 12 cached (3 MB), … » : la somme des deux.
+fn parse_progress(line: &str) -> Option<Processed> {
+    let part = |word: &str| -> Option<(u64, u64)> {
+        let marker = format!(" {word} (");
+        let at = line.find(&marker)?;
+        let count = line[..at].rsplit(|c: char| !c.is_ascii_digit()).next()?.parse().ok()?;
+        let rest = &line[at + marker.len()..];
+        Some((count, parse_size(&rest[..rest.find(')')?])?))
+    };
+    let (read, read_bytes) = part("hashed")?;
+    let (kept, kept_bytes) = part("cached")?;
+    Some(Processed { files: read + kept, bytes: read_bytes + kept_bytes })
+}
+
+/// Taille écrite par Kopia, en unités décimales : « 214.7 MB ».
+fn parse_size(text: &str) -> Option<u64> {
+    let (number, unit) = text.split_once(' ')?;
+    let power = ["B", "KB", "MB", "GB", "TB", "PB"].iter().position(|u| *u == unit)?;
+    let value: f64 = number.parse().ok()?;
+    Some((value * 1000f64.powi(power as i32)).round() as u64)
+}
+
+fn launch_error(e: std::io::Error) -> String {
+    format!("Impossible de lancer Kopia : {e}")
+}
+
+fn failure(status: ExitStatus, stderr: &str) -> String {
+    friendly_error(stderr)
+        .map(str::to_string)
+        .unwrap_or_else(|| format!("Kopia a échoué ({status}) : {}", stderr.trim()))
 }
 
 pub struct Kopia {
@@ -188,6 +239,19 @@ mod tests {
         }
         let real = Path::new("Z:\\donnees\\cloud.kagibi.backup\\kopia\\a.config");
         assert_eq!(scratch_cache(real), None, "emplacement habituel de Kopia");
+    }
+
+    /// Lignes relevées sur Kopia 0.23.
+    #[test]
+    fn progress_lines_are_counted() {
+        let line = " / 11 hashing, 239 hashed (214.7 MB), 12 cached (3 KB), uploaded 169.5 MB, estimating...";
+        assert_eq!(parse_progress(line), Some(Processed { files: 251, bytes: 214_703_000 }));
+        let end = " * 0 hashing, 6004 hashed (653.7 MB), 0 cached (0 B), uploaded 649.5 MB, estimated 653.7 MB (100.0%) 0s left";
+        assert_eq!(parse_progress(end), Some(Processed { files: 6004, bytes: 653_700_000 }));
+        assert_eq!(parse_progress("Snapshotting moi@pc:C:\\Users ..."), None);
+        assert_eq!(parse_progress("invalid repository password"), None);
+        assert_eq!(parse_size("1.5 GB"), Some(1_500_000_000));
+        assert_eq!(parse_size("beaucoup"), None);
     }
 
     #[test]
@@ -253,7 +317,7 @@ impl Kopia {
         None
     }
 
-    fn run(&self, password: &str, args: &[&str]) -> Result<Output, String> {
+    fn command(&self, password: &str, args: &[&str]) -> Command {
         let mut cmd = Command::new(&self.binary);
         cmd.arg("--config-file")
             .arg(&self.config_file)
@@ -262,17 +326,18 @@ impl Kopia {
             .env("KOPIA_CHECK_FOR_UPDATES", "false");
         #[cfg(windows)]
         cmd.creation_flags(CREATE_NO_WINDOW);
+        cmd
+    }
 
-        let output = cmd
+    fn run(&self, password: &str, args: &[&str]) -> Result<Output, String> {
+        let output = self
+            .command(password, args)
             .output()
-            .map_err(|e| format!("Impossible de lancer Kopia : {e}"))?;
+            .map_err(launch_error)?;
         if output.status.success() {
             Ok(output)
         } else {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            Err(friendly_error(&stderr).map(str::to_string).unwrap_or_else(|| {
-                format!("Kopia a échoué ({}) : {}", output.status, stderr.trim())
-            }))
+            Err(failure(output.status, &String::from_utf8_lossy(&output.stderr)))
         }
     }
 
@@ -323,6 +388,18 @@ impl Kopia {
         } else {
             Err("Aucune sauvegarde trouvée dans ce dossier.".to_string())
         }
+    }
+
+    /// Ouvre, ou crée, le dépôt d'un plan qu'on crée ou qu'on déplace, **en vérifiant le
+    /// mot de passe sur le dépôt lui-même**. Une connexion gardée d'un plan précédent au
+    /// même endroit n'est pas une preuve : [`Kopia::ensure_repo`] s'en contenterait, et le
+    /// plan échouerait ensuite à chaque passage. Elle est donc oubliée d'abord ; après un
+    /// refus, les autres plans du même endroit se reconnectent à leur passage suivant.
+    pub fn open_for_plan(&self, repo_dir: &Path, password: &str) -> Result<(), String> {
+        self.forget_connection();
+        self.ensure_repo(repo_dir, password, true).map_err(|e| {
+            if e == WRONG_PASSWORD { OTHER_PASSWORD.to_string() } else { e }
+        })
     }
 
     /// Politique globale du dépôt (valable pour tous ses dossiers) : ce que l'application
@@ -457,6 +534,72 @@ impl Kopia {
         let src = source.to_string_lossy();
         self.run(password, &["snapshot", "create", &src, "--json"])
             .map(|_| ())
+    }
+
+    /// Comme [`Kopia::snapshot_create`], en rapportant au fil de l'eau ce qui est traité.
+    pub fn snapshot_create_with(
+        &self,
+        source: &Path,
+        password: &str,
+        progress: &mut dyn FnMut(Processed),
+    ) -> Result<(), String> {
+        let src = source.to_string_lossy();
+        let args = [
+            "snapshot", "create", &src, "--json", "--progress", "--progress-update-interval=500ms",
+        ];
+        let mut child = self
+            .command(password, &args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(launch_error)?;
+        // La sortie est vidée à part : un tube plein bloquerait Kopia.
+        let drain = child.stdout.take().map(|mut out| {
+            std::thread::spawn(move || {
+                let _ = std::io::copy(&mut out, &mut std::io::sink());
+            })
+        });
+        // La progression arrive sur la sortie d'erreur, ligne réécrite à coups de « \r ». Le
+        // reste des lignes explique un éventuel échec.
+        let mut other: Vec<String> = Vec::new();
+        let mut line = Vec::new();
+        let mut take = |line: &mut Vec<u8>| {
+            let text = String::from_utf8_lossy(line).into_owned();
+            line.clear();
+            match parse_progress(&text) {
+                Some(done) => progress(done),
+                None if text.trim().is_empty() => {}
+                None => {
+                    if other.len() == MAX_ERROR_LINES {
+                        other.remove(0);
+                    }
+                    other.push(text);
+                }
+            }
+        };
+        if let Some(mut err) = child.stderr.take() {
+            let mut buffer = [0u8; 4096];
+            while let Ok(read @ 1..) = err.read(&mut buffer) {
+                for &byte in &buffer[..read] {
+                    if byte == b'\r' || byte == b'\n' {
+                        take(&mut line);
+                    } else {
+                        line.push(byte);
+                    }
+                }
+            }
+        }
+        take(&mut line);
+        let status = child.wait().map_err(launch_error)?;
+        if let Some(drain) = drain {
+            let _ = drain.join();
+        }
+        if status.success() {
+            Ok(())
+        } else {
+            Err(failure(status, &other.join("\n")))
+        }
     }
 
     /// Liste les sauvegardes, de la plus ancienne à la plus récente.

@@ -428,6 +428,10 @@ button.back {
   border-bottom: none;
 }
 
+.section-head .small-btn {
+  margin-bottom: 2px;
+}
+
 .empty {
   padding: 10px 0 0;
 }
@@ -531,6 +535,20 @@ button.back {
   align-items: baseline;
   gap: 8px;
   color: var(--bad);
+}
+
+.row-progress {
+  flex: 1 0 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Les éléments du compteur se suivent, séparés par un espace large plutôt qu'un signe. */
+.counter {
+  display: inline-flex;
+  flex-wrap: wrap;
+  column-gap: 18px;
 }
 
 .strip {
@@ -1189,6 +1207,15 @@ button.back {
   margin-top: 6px;
 }
 
+/* Un lien au fil d'une phrase : ni marge ni hauteur de bouton. */
+.callout button.link {
+  display: inline;
+  min-height: 0;
+  padding: 0;
+  color: inherit;
+  text-decoration-color: currentColor;
+}
+
 .check {
   display: flex;
   align-items: flex-start;
@@ -1455,10 +1482,18 @@ button.back {
 /* ---- Options de versions ----------------------------------------------------------- */
 
 .version-options {
+  min-width: 0;
+}
+
+.version-options fieldset {
   border: 0;
-  margin: 14px 0 0;
+  margin: 12px 0 0;
   padding: 0;
   min-width: 0;
+}
+
+.version-options .modes {
+  margin-top: 10px;
 }
 
 .version-options legend {

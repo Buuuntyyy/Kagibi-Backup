@@ -11,7 +11,7 @@ use serde::Serialize;
 pub enum Level {
     /// Sauvegarde sécurisée automatique qui fonctionne.
     Protected,
-    /// Copie de fichiers automatique qui fonctionne (pas d'anciennes versions).
+    /// Copie de fichiers automatique qui fonctionne (en clair, avec ou sans versions).
     Copied,
     /// Plan automatique tout juste créé, pas encore de réussite.
     Pending,

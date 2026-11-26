@@ -7,6 +7,7 @@
 use crate::engine::Kopia;
 use crate::exclusions;
 use crate::mirror;
+use crate::progress::Tracker;
 use crate::secrets;
 use crate::store::{now_secs, path_is_inside, Job, JobKind, RunStatus, Schedule, Store};
 use std::path::Path;
@@ -112,15 +113,35 @@ pub fn validate_versions(job: &Job, others: &[Job]) -> Result<(), String> {
     Ok(())
 }
 
-fn execute(store: &Store, kopia_bin: &Path, job: &Job, password: &str) -> Result<String, String> {
+fn execute(
+    store: &Store,
+    kopia_bin: &Path,
+    job: &Job,
+    password: &str,
+    tracker: &mut Tracker,
+) -> Result<String, String> {
     match job.kind {
-        JobKind::Protected => execute_protected(store, kopia_bin, job, password),
-        JobKind::Simple => execute_simple(job),
+        JobKind::Protected => execute_protected(store, kopia_bin, job, password, tracker),
+        JobKind::Simple => execute_simple(job, tracker),
     }
 }
 
+/// Compte ce que le plan va traiter, sans lire les fichiers.
+fn count(job: &Job, tracker: &mut Tracker) {
+    if !tracker.state().detailed {
+        return;
+    }
+    let mut total = mirror::Scan::default();
+    for source in &job.sources {
+        let scan = mirror::scan_backed_up(Path::new(source));
+        total.files += scan.files;
+        total.bytes += scan.bytes;
+    }
+    tracker.total(total.files, total.bytes);
+}
+
 /// Copie simple : ni Kopia ni mot de passe.
-fn execute_simple(job: &Job) -> Result<String, String> {
+fn execute_simple(job: &Job, tracker: &mut Tracker) -> Result<String, String> {
     let dest = Path::new(&job.repo_dir);
     // Jamais de création : un disque débranché ne doit pas faire écrire dans un dossier
     // qui n'est pas le bon.
@@ -131,8 +152,17 @@ fn execute_simple(job: &Job) -> Result<String, String> {
         ));
     }
     let label = chrono::Local::now().format("%Y-%m-%d %Hh%M").to_string();
-    mirror::run(dest, &job.id, &job.sources, job.versions, &label, SystemTime::now())?
-        .into_result()
+    count(job, tracker);
+    mirror::run_with_progress(
+        dest,
+        &job.id,
+        &job.sources,
+        job.versions,
+        &label,
+        SystemTime::now(),
+        &mut |bytes| tracker.add(bytes),
+    )?
+    .into_result()
 }
 
 fn execute_protected(
@@ -140,6 +170,7 @@ fn execute_protected(
     kopia_bin: &Path,
     job: &Job,
     password: &str,
+    tracker: &mut Tracker,
 ) -> Result<String, String> {
     let repo = Path::new(&job.repo_dir);
     if !repo.is_dir() {
@@ -171,6 +202,7 @@ fn execute_protected(
         })
         .unwrap_or_default();
 
+    count(job, tracker);
     let mut done = 0;
     let mut errors = Vec::new();
     for source in &job.sources {
@@ -185,7 +217,17 @@ fn execute_protected(
             errors.push(format!("{source} : réglage des versions impossible ({e})"));
             continue;
         }
-        match kopia.snapshot_create(path, password) {
+        // Kopia compte dossier par dossier : on ajoute à ce que les précédents ont fait.
+        let before = tracker.state().clone();
+        let result = if before.detailed {
+            kopia.snapshot_create_with(path, password, &mut |p| {
+                tracker.set(before.files_done + p.files, before.bytes_done + p.bytes)
+            })
+        } else {
+            // Sans compteur, Kopia ne calcule ni n'écrit de progression.
+            kopia.snapshot_create(path, password)
+        };
+        match result {
             Ok(()) => done += 1,
             Err(e) => errors.push(format!("{source} : {e}")),
         }
@@ -228,7 +270,17 @@ pub const ALREADY_RUNNING: &str =
 pub fn run_job(store: &Store, kopia_bin: &Path, job: &Job, password: &str) -> RunStatus {
     // Verrou impossible à poser (dossier de données inaccessible…) : on sauvegarde quand
     // même, mieux vaut une sauvegarde sans verrou que pas de sauvegarde.
-    let _lock = match store.lock_run(&job.id) {
+    let mut claim = store.lock_run(&job.id);
+    // La fenêtre essaie le verrou un instant pour savoir si un plan tourne : ne pas prendre
+    // ce coup d'œil pour une autre exécution.
+    for _ in 0..5 {
+        if !matches!(claim, Ok(None)) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        claim = store.lock_run(&job.id);
+    }
+    let _lock = match claim {
         Ok(None) => {
             return RunStatus {
                 at: now_secs(),
@@ -240,7 +292,11 @@ pub fn run_job(store: &Store, kopia_bin: &Path, job: &Job, password: &str) -> Ru
         Ok(Some(lock)) => Some(lock),
         Err(_) => None,
     };
-    record(store, job, execute(store, kopia_bin, job, password))
+    // Déclaré après le verrou : le compteur disparaît avant que le verrou soit rendu.
+    let detailed = store.load_settings().progress;
+    let mut tracker = Tracker::new(store.progress_path(&job.id), detailed);
+    let outcome = execute(store, kopia_bin, job, password, &mut tracker);
+    record(store, job, outcome)
 }
 
 /// Point d'entrée de `app --run-job <id>` (sans fenêtre). Code de sortie : 0 succès,

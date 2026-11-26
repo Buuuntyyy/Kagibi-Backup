@@ -582,7 +582,9 @@ fn check_alerts_cli_end_to_end() {
 
     // Notifications désactivées dans les réglages : alerte vue, rien envoyé.
     store.save_alert_log(&Default::default()).unwrap();
-    store.save_settings(&app_lib::store::Settings { notifications: false }).unwrap();
+    store
+        .save_settings(&app_lib::store::Settings { notifications: false, ..Default::default() })
+        .unwrap();
     let out = run();
     assert!(
         String::from_utf8_lossy(&out.stdout).contains("1 alerte(s) en cours, 0 notification(s)"),

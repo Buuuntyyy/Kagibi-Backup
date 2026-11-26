@@ -1,11 +1,14 @@
 // Page d'une sauvegarde : son état et le bouton pour la lancer, ses versions à remonter
 // dans le temps (ou, pour une copie, ses dossiers), et ses réglages à droite.
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import {
   CloudFolder,
+  CopyVersion,
   Drive,
   Job,
+  Progress,
   ago,
   baseName,
   describeSchedule,
@@ -23,8 +26,8 @@ import {
   versionDays,
 } from "./lib";
 import { SnapState } from "./useSnapshots";
-import { retentionLabel } from "./VersionOptions";
-import { Dot, Section, Space, Strip } from "./parts";
+import { MODE_LABEL, durationLabel, keepsHistory, retentionLabel } from "./VersionOptions";
+import { Counter, Dot, Section, Space, Strip } from "./parts";
 
 const PAGE = 40;
 
@@ -57,6 +60,7 @@ function Versions({
   onRecover: (snapshotId: string) => void;
 }) {
   const [shown, setShown] = useState(PAGE);
+  const history = keepsHistory(job.retention);
   const start = new Date();
   start.setDate(start.getDate() - 29);
   return (
@@ -75,11 +79,20 @@ function Versions({
         <p className="muted empty">Aucune version pour le moment. La première apparaîtra ici.</p>
       ) : (
         <>
-          <Strip days={versionDays(state.list, 30)} tall />
-          <div className="strip-axis muted">
-            <span>{start.toLocaleDateString("fr-FR", { day: "numeric", month: "short" })}</span>
-            <span>Aujourd'hui</span>
-          </div>
+          {history ? (
+            <>
+              <Strip days={versionDays(state.list, 30)} tall />
+              <div className="strip-axis muted">
+                <span>{start.toLocaleDateString("fr-FR", { day: "numeric", month: "short" })}</span>
+                <span>Aujourd'hui</span>
+              </div>
+            </>
+          ) : (
+            <p className="muted empty">
+              Les anciennes versions ne sont pas gardées : chaque sauvegarde remplace la précédente.
+              {state.list.length > job.sources.length && " Celles d'avant seront effacées à la prochaine sauvegarde."}
+            </p>
+          )}
           <ul className="rows">
             {state.list.slice(0, shown).map((s) => {
               const d = versionDate(s.startTime);
@@ -110,25 +123,91 @@ function Versions({
   );
 }
 
+const UNPLUGGED = "Dossier introuvable : le disque est-il branché ?";
+
+/** Les versions d'une copie : un dossier daté par version. */
+function CopyHistory({ job, running, onOpen }: { job: Job; running: boolean; onOpen: (path: string, missing: string) => void }) {
+  const [list, setList] = useState<CopyVersion[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [shown, setShown] = useState(PAGE);
+  // Relue après chaque passage et quand la destination change.
+  useEffect(() => {
+    if (running) return;
+    let cancelled = false;
+    invoke<CopyVersion[]>("copy_versions", { jobId: job.id })
+      .then((v) => {
+        if (cancelled) return;
+        setList(v);
+        setError(null);
+      })
+      .catch((e) => !cancelled && setError(String(e)));
+    return () => {
+      cancelled = true;
+    };
+  }, [job.id, job.repoDir, job.lastRun?.at, running]);
+
+  return (
+    <Section title="Versions de cette copie" className="grow">
+      <ul className="rows">
+        <li className="open-row">
+          <span>
+            Dossier de la copie
+            <span className="muted">Un dossier daté par version, des fichiers lisibles sans l'application.</span>
+          </span>
+          <button className="link strong" onClick={() => onOpen(job.repoDir, UNPLUGGED)} aria-label="Ouvrir le dossier de la copie">
+            Ouvrir
+          </button>
+        </li>
+        {!error &&
+          list?.slice(0, shown).map((v) => {
+            const d = versionDate(new Date(v.at * 1000).toISOString());
+            const dated = /^\d{4}-/.test(v.name);
+            const title = dated ? `${d.day}, ${d.time}` : v.name;
+            return (
+              <li key={v.path} className="open-row">
+                <span>
+                  {title}
+                  {!dated && <span className="muted">La copie telle qu'elle était à l'activation des versions.</span>}
+                </span>
+                <button
+                  className="link strong"
+                  onClick={() => onOpen(v.path, "Version introuvable : le disque est-il branché ?")}
+                  aria-label={`Ouvrir la version : ${title}`}
+                >
+                  Ouvrir
+                </button>
+              </li>
+            );
+          })}
+      </ul>
+      {error ? (
+        <p className="muted empty">{error}</p>
+      ) : list === null ? (
+        <p className="muted empty">
+          <span className="spinner" /> Lecture des versions…
+        </p>
+      ) : list.length === 0 ? (
+        <p className="muted empty">Aucune version pour le moment. La première apparaîtra ici.</p>
+      ) : (
+        list.length > shown && (
+          <button className="link" onClick={() => setShown((n) => n + PAGE)}>
+            Afficher les versions plus anciennes
+          </button>
+        )
+      )}
+    </Section>
+  );
+}
+
+/** Les dossiers d'une copie sans versions. */
 function CopyFiles({ job, onOpen }: { job: Job; onOpen: (path: string, missing: string) => void }) {
-  const kept = job.versions?.days;
   const rows = [
     {
       title: "Dossier de la copie",
       note: "Des fichiers ordinaires, lisibles sans l'application.",
       path: job.repoDir,
-      missing: "Dossier introuvable : le disque est-il branché ?",
+      missing: UNPLUGGED,
     },
-    ...(job.versions
-      ? [
-          {
-            title: "Anciennes versions",
-            note: kept ? `Gardées ${kept === 365 ? "1 an" : `${kept} jours`}.` : "Gardées sans limite.",
-            path: joinPath(job.repoDir, "_copie-simple", "versions"),
-            missing: "Pas encore d'ancienne version : aucun fichier modifié depuis l'activation, ou destination débranchée.",
-          },
-        ]
-      : []),
     {
       title: "Fichiers supprimés",
       note: "Gardés 30 jours après leur suppression.",
@@ -151,9 +230,7 @@ function CopyFiles({ job, onOpen }: { job: Job; onOpen: (path: string, missing: 
           </li>
         ))}
       </ul>
-      {!job.versions && (
-        <p className="muted empty">Un fichier modifié est remplacé. Pour garder l'ancien contenu, active les versions dans les réglages.</p>
-      )}
+      <p className="muted empty">Un fichier modifié est remplacé. Pour garder l'ancien contenu, active les versions dans les réglages.</p>
     </Section>
   );
 }
@@ -161,6 +238,7 @@ function CopyFiles({ job, onOpen }: { job: Job; onOpen: (path: string, missing: 
 export default function JobPage({
   job,
   running,
+  progress,
   snapshots,
   drives,
   clouds,
@@ -174,6 +252,7 @@ export default function JobPage({
 }: {
   job: Job;
   running: boolean;
+  progress: Progress | undefined;
   snapshots: SnapState | undefined;
   drives: Drive[] | null;
   clouds: CloudFolder[] | null;
@@ -190,7 +269,6 @@ export default function JobPage({
   const status = statusLine(job, running);
   const place = placeOf(job.repoDir, drives, clouds);
   const problem = !running && (needsAttention(job) || (job.lastRun && !job.lastRun.ok));
-  const days = job.versions?.days;
   const settings: [string, string, string | null, number][] = [
     ["Nom", job.name, null, 4],
     ["Contenu", job.sources.map(baseName).join(", "), null, 1],
@@ -199,11 +277,13 @@ export default function JobPage({
     simple
       ? [
           "Anciennes versions",
-          !job.versions ? "Non gardées" : days ? `Gardées ${days === 365 ? "1 an" : `${days} jours`}` : "Gardées sans limite",
-          null,
+          job.versions ? MODE_LABEL[job.versions.mode] : "Non gardées",
+          job.versions ? `Gardées ${durationLabel(job.versions.days)}` : null,
           4,
         ]
-      : ["Historique", retentionLabel(job.retention), null, 4],
+      : keepsHistory(job.retention)
+        ? ["Historique", retentionLabel(job.retention), null, 4]
+        : ["Anciennes versions", "Non gardées", null, 4],
   ];
 
   return (
@@ -217,6 +297,11 @@ export default function JobPage({
             <Dot tone={status.tone} />
             {status.text}
           </p>
+          {running && (
+            <p className="sub">
+              <Counter progress={progress} />
+            </p>
+          )}
         </div>
         <button className="primary" disabled={running} onClick={onRun}>
           {simple ? "Copier maintenant" : "Sauvegarder maintenant"}
@@ -234,10 +319,12 @@ export default function JobPage({
           )}
         </div>
       )}
-      {!problem && job.lastRun?.ok && <p className="muted last-run">Dernier passage : {job.lastRun.message}</p>}
+      {!running && !problem && job.lastRun?.ok && <p className="muted last-run">Dernier passage : {job.lastRun.message}</p>}
 
       <div className="columns">
-        {simple ? (
+        {simple && job.versions ? (
+          <CopyHistory key={job.id} job={job} running={running} onOpen={onOpen} />
+        ) : simple ? (
           <CopyFiles job={job} onOpen={onOpen} />
         ) : (
           <Versions job={job} state={snapshots} onReload={onReload} onRecover={onRecover} />

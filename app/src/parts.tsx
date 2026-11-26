@@ -2,7 +2,7 @@
 // versions, place disponible.
 
 import type { ReactNode } from "react";
-import { Place, Tone, formatSize } from "./lib";
+import { Place, Progress, Tone, elapsed, formatSize } from "./lib";
 
 export function Section({
   title,
@@ -45,6 +45,32 @@ export function Strip({ days, tall = false }: { days: boolean[]; tall?: boolean 
         <span key={i} className={has ? "on" : ""} />
       ))}
     </div>
+  );
+}
+
+/** Ce qu'une exécution en cours a traité, sur ce qu'elle doit traiter, et depuis quand.
+ *  Aucun temps restant : il ne serait pas fiable (voir ARCHITECTURE). */
+export function Counter({ progress }: { progress: Progress | undefined }) {
+  if (!progress) return <span className="counter">Préparation…</span>;
+  const since = elapsed(Date.now() / 1000 - progress.startedAt);
+  const n = (x: number) => x.toLocaleString("fr-FR");
+  if (!progress.detailed) return <span className="counter num">En cours depuis {since}</span>;
+  return (
+    <span className="counter num">
+      {progress.counting ? (
+        "Comptage des fichiers…"
+      ) : (
+        <>
+          <span>
+            {n(progress.filesDone)} sur {n(progress.filesTotal)} fichier{progress.filesTotal > 1 ? "s" : ""}
+          </span>
+          <span>
+            {formatSize(progress.bytesDone)} sur {formatSize(progress.bytesTotal)}
+          </span>
+        </>
+      )}
+      <span>depuis {since}</span>
+    </span>
   );
 }
 

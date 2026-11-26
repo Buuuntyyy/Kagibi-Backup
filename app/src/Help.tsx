@@ -17,7 +17,7 @@ const SECTIONS: Section[] = [
         q: "Sauvegarde sécurisée ou copie de fichiers : laquelle choisir ?",
         a: [
           "La sauvegarde sécurisée est le bon choix dans presque tous les cas :",
-          "- elle garde les anciennes versions de tes fichiers : tu peux revenir en arrière après une erreur, une suppression ou un virus ;",
+          "- elle garde les anciennes versions de tes fichiers (sauf si tu désactives l'option) : tu peux revenir en arrière après une erreur, une suppression ou un virus ;",
           "- elle est chiffrée par ton mot de passe : quelqu'un qui trouve le disque ne peut pas lire tes fichiers ;",
           "- elle prend peu de place : les données sont compressées, et un fichier inchangé n'est jamais enregistré deux fois.",
           "La copie de fichiers reproduit tes dossiers tels quels, lisibles sur n'importe quel ordinateur sans l'application. Pratique pour emporter des photos ou les donner à quelqu'un, mais sans anciennes versions (sauf si tu actives l'option) : un fichier abîmé remplace le bon dans la copie.",
@@ -29,6 +29,17 @@ const SECTIONS: Section[] = [
           "Sur un autre support que l'ordinateur : un disque dur externe, une clé USB de grande capacité, un disque réseau (NAS) ou un service en ligne (OneDrive, Google Drive, Dropbox, Nextcloud, iCloud Drive).",
           "Évite une autre partition du même disque : si le disque de l'ordinateur tombe en panne, la sauvegarde disparaît avec lui.",
           "Pour les fichiers précieux, l'idéal est d'en avoir deux sauvegardes à deux endroits différents, par exemple un disque à la maison et un dossier en ligne.",
+        ],
+      },
+      {
+        q: "Quel dossier est créé dans la destination ?",
+        a: [
+          "Chaque sauvegarde a son propre dossier, à son nom :",
+          "- sur un disque : « Sauvegardes\\Nom » (sauvegarde sécurisée) ou « Copies\\Nom » (copie de fichiers) ;",
+          "- dans un service en ligne : la même chose, à l'intérieur du dossier « Kagibi Backup » ;",
+          "- avec « Choisir un dossier précis… » : un dossier au nom de la sauvegarde est créé dans celui que tu choisis. Si tu choisis le Bureau pour une sauvegarde « Photos », elle va dans « Bureau\\Photos ».",
+          "Exception : si le dossier choisi contient déjà une sauvegarde, il est utilisé tel quel. Le dossier retenu est affiché sous la liste des destinations.",
+          "Renommer une sauvegarde ne renomme pas son dossier.",
         ],
       },
       {
@@ -45,7 +56,8 @@ const SECTIONS: Section[] = [
       {
         q: "Comment créer ma première sauvegarde ?",
         a: [
-          "Clique sur « Nouvelle sauvegarde » dans la barre de gauche, puis laisse-toi guider : le type, les dossiers, la destination, la fréquence et, pour une sauvegarde sécurisée, le mot de passe.",
+          "Clique sur « Nouvelle sauvegarde » (dans la barre de gauche, ou à côté de « Mes sauvegardes » sur la « Vue d'ensemble »), puis laisse-toi guider : le type, les dossiers, la destination, la fréquence et, pour une sauvegarde sécurisée, le mot de passe.",
+          "Si le dossier choisi contient déjà une sauvegarde protégée par un autre mot de passe, rien n'est créé : retape le mot de passe de cette sauvegarde, ou choisis un autre dossier.",
           "Tu peux aussi partir de la « Vue d'ensemble » : clique sur « Ajouter » à côté d'un dossier, ou sur « Voir les sous-dossiers » pour n'en protéger qu'une partie avec « Sauvegarder » ou « Copier ».",
         ],
       },
@@ -62,10 +74,19 @@ const SECTIONS: Section[] = [
         ],
       },
       {
+        q: "Où en est ma sauvegarde en cours ?",
+        a: [
+          "Pendant qu'une sauvegarde ou une copie tourne, même lancée automatiquement, l'application affiche le nombre de fichiers et la taille déjà traités sur le total compté au départ, et le temps écoulé. Les fichiers inchangés comptent : ils sont vérifiés.",
+          "Le temps restant n'est pas affiché : le même travail peut prendre dix fois plus de temps d'une fois sur l'autre (antivirus sur les fichiers nouveaux, disque, réseau), une estimation serait trompeuse.",
+          "Pendant la copie d'un très gros fichier, le compteur n'avance qu'une fois ce fichier terminé.",
+          "Compter les fichiers peut allonger les sauvegardes et les copies, surtout avec beaucoup de fichiers sur un disque lent ou un réseau. Tu peux désactiver le compteur dans « Réglages » : seul le temps écoulé s'affiche alors.",
+        ],
+      },
+      {
         q: "Que veulent dire les états des dossiers ?",
         a: [
           "- Protégé : une sauvegarde sécurisée régulière couvre ce dossier ;",
-          "- Copié, sans versions : une copie régulière le couvre, sans anciennes versions ;",
+          "- Copié : une copie de fichiers régulière le couvre (en clair, sans mot de passe) ;",
           "- Bientôt sauvegardé : le plan existe, sa première sauvegarde n'a pas encore eu lieu ;",
           "- En retard : la dernière sauvegarde réussie est trop ancienne, voir la « Vue d'ensemble » ;",
           "- Copie ponctuelle : copié une fois, à la demande, jamais mis à jour depuis ;",
@@ -120,11 +141,38 @@ const SECTIONS: Section[] = [
         ],
       },
       {
+        q: "Puis-je ne garder aucune ancienne version ?",
+        a: [
+          "Oui : à la création ou en modifiant la sauvegarde, décoche « Garder les anciennes versions ». Seule la dernière sauvegarde est alors gardée, et la sauvegarde reste chiffrée par ton mot de passe.",
+          "Attention : un fichier supprimé, abîmé ou chiffré par un virus ne se retrouve plus dès la sauvegarde suivante. Si tu décoches la case sur une sauvegarde existante, les versions déjà enregistrées sont effacées pour de bon à la prochaine sauvegarde ; la place se libère plus tard, pas immédiatement.",
+        ],
+      },
+      {
         q: "Et avec une copie de fichiers ?",
         a: [
           "Les fichiers sont directement dans le dossier de destination : ouvre-le avec l'Explorateur (« Ouvrir » sur la page de la copie ou dans « Récupérer »), aucun logiciel ni mot de passe n'est nécessaire.",
-          "Un fichier supprimé de ton ordinateur n'est pas effacé de la copie tout de suite : il est mis de côté pendant 30 jours dans le dossier « _copie-simple\\supprimés ».",
-          "Un fichier modifié, lui, est remplacé, sauf si tu as coché « Garder les anciennes versions des fichiers modifiés » (à la création ou en modifiant la copie). L'ancien contenu est alors rangé par date dans « _copie-simple\\versions » (« Ouvrir » à côté d'« Anciennes versions » sur la page de la copie), pendant la durée choisie : 30 jours, 90 jours, 1 an ou sans limite. Désactiver l'option n'efface pas les versions déjà gardées.",
+          "Sans anciennes versions, un fichier modifié est remplacé. Un fichier supprimé de ton ordinateur n'est pas effacé de la copie tout de suite : il est mis de côté pendant 30 jours dans le dossier « _copie-simple\\supprimés ».",
+          "Avec les anciennes versions, voir la question suivante.",
+        ],
+      },
+      {
+        q: "Les versions d'une copie de fichiers",
+        a: [
+          "Coche « Garder les anciennes versions », à la création ou en modifiant la copie. La destination contient alors un dossier daté par version, et chaque dossier montre tous tes fichiers tels qu'ils étaient. La page de la copie les liste, avec « Ouvrir » à côté de chacun.",
+          "- Une version n'est créée que si quelque chose a changé depuis la précédente.",
+          "- Tu choisis sur quelle durée pouvoir revenir en arrière : 30 jours, 90 jours, 1 an ou sans limite. Une version est effacée quand elle a été remplacée depuis plus longtemps ; la dernière reste toujours.",
+          "- Si un dossier est introuvable ou un fichier ouvert au moment de la copie, la version reprend ce qu'avait la précédente.",
+          "- En activant l'option sur une copie existante, ce qu'elle contient est rangé dans une première version, « Avant les versions ».",
+          "- En la désactivant, les versions déjà faites restent en place et ne sont plus effacées ; la copie reprend à part, dans un dossier au nom de chaque dossier copié.",
+        ],
+      },
+      {
+        q: "Version légère ou copie complète ?",
+        a: [
+          "- Version légère : un fichier qui n'a pas changé n'est enregistré qu'une fois, même s'il apparaît dans toutes les versions. Cela prend peu de place. Les fichiers sont en lecture seule : si tu en modifiais un directement dans une version, toutes celles qui le partagent changeraient.",
+          "- Copie complète : chaque version recopie tout. Les versions sont indépendantes, mais dix versions de 50 Go prennent 500 Go.",
+          "Dans les deux cas, tu peux copier un dossier de version sur un autre disque ou un autre ordinateur : tu y obtiens tous ses fichiers, complets. Après une version légère, ils restent en lecture seule (propriétés du dossier, case « Lecture seule » à décocher). Copier plusieurs versions à la fois ailleurs recopie chaque fichier autant de fois.",
+          "La version légère demande un disque qui sait partager les fichiers (NTFS, le format habituel sous Windows). Sur un disque ou une clé en FAT ou exFAT, et sur certains NAS, tout est recopié : le résultat de la copie le signale. Dans un dossier synchronisé, le service envoie probablement chaque version en entier.",
         ],
       },
       {
@@ -148,9 +196,9 @@ const SECTIONS: Section[] = [
       {
         q: "Suis-je protégé contre les virus et les rançongiciels ?",
         a: [
-          "Avec une sauvegarde sécurisée, oui en grande partie : si tes fichiers sont abîmés ou chiffrés par un virus, les versions d'avant restent récupérables.",
+          "Avec une sauvegarde sécurisée qui garde les anciennes versions, oui en grande partie : si tes fichiers sont abîmés ou chiffrés par un virus, les versions d'avant restent récupérables.",
           "Un virus peut cependant s'attaquer à tout disque branché à l'ordinateur. Pour une protection sérieuse, débranche le disque de sauvegarde entre deux sauvegardes, ou garde une deuxième sauvegarde ailleurs.",
-          "Une copie de fichiers ne protège pas : un fichier chiffré par un virus remplace le bon dans la copie à la copie suivante.",
+          "Une copie de fichiers sans anciennes versions ne protège pas : un fichier chiffré par un virus remplace le bon à la copie suivante. Avec les anciennes versions, le bon fichier reste dans les versions d'avant, mais ce sont des fichiers ordinaires qu'un virus peut atteindre sur un disque branché.",
         ],
       },
     ],

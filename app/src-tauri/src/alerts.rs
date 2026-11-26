@@ -381,11 +381,11 @@ mod tests {
         // Notifications désactivées : l'alerte reste active mais rien n'est envoyé, et elle
         // sera notifiée dès la réactivation.
         store.save_alert_log(&BTreeMap::new()).unwrap();
-        store.save_settings(&crate::store::Settings { notifications: false }).unwrap();
+        store.save_settings(&crate::store::Settings { notifications: false, ..Default::default() }).unwrap();
         let r = check_and_notify(&store, &scheduled, &working, now + 120).unwrap();
         assert_eq!((r.active, r.notified.len()), (1, 0));
         assert_eq!(*count.borrow(), 1);
-        store.save_settings(&crate::store::Settings { notifications: true }).unwrap();
+        store.save_settings(&crate::store::Settings { notifications: true, ..Default::default() }).unwrap();
         check_and_notify(&store, &scheduled, &working, now + 180).unwrap();
         assert_eq!(*count.borrow(), 2);
 

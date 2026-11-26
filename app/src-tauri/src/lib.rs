@@ -9,6 +9,7 @@ pub mod exclusions;
 pub mod export;
 pub mod mirror;
 pub mod notify;
+pub mod progress;
 pub mod runner;
 pub mod scheduler;
 pub mod secrets;
@@ -215,7 +216,8 @@ async fn job_create(new: NewJob) -> Result<JobView, String> {
 
         match job.kind {
             JobKind::Protected => {
-                kopia_for(&store, &job)?.ensure_repo(Path::new(&job.repo_dir), &new.password, true)?;
+                // Un mauvais mot de passe arrête tout ici : rien n'est encore enregistré.
+                kopia_for(&store, &job)?.open_for_plan(Path::new(&job.repo_dir), &new.password)?;
                 secrets::set(&job.id, &new.password)?;
             }
             JobKind::Simple => {
@@ -280,6 +282,12 @@ async fn job_update(job_id: String, changes: edit::Changes) -> Result<JobView, S
         Ok(view(&store, job, now_secs()))
     })
     .await
+}
+
+/// Compteurs des plans en train de tourner, lancés par la fenêtre ou par la tâche planifiée.
+#[tauri::command]
+async fn jobs_progress() -> Result<std::collections::BTreeMap<String, progress::Progress>, String> {
+    blocking(|| Ok(Store::default_location()?.running_progress())).await
 }
 
 /// Supprime un plan et sa planification. Les sauvegardes déjà faites ne sont PAS effacées.
@@ -407,6 +415,18 @@ async fn settings_set_notifications(enabled: bool) -> Result<(), String> {
         let store = Store::default_location()?;
         let mut settings = store.load_settings();
         settings.notifications = enabled;
+        store.save_settings(&settings)
+    })
+    .await
+}
+
+/// Compteur d'avancement : vaut à partir du prochain passage de chaque plan.
+#[tauri::command]
+async fn settings_set_progress(enabled: bool) -> Result<(), String> {
+    blocking(move || {
+        let store = Store::default_location()?;
+        let mut settings = store.load_settings();
+        settings.progress = enabled;
         store.save_settings(&settings)
     })
     .await
@@ -558,6 +578,30 @@ async fn sources_size(sources: Vec<String>) -> Result<mirror::Scan, String> {
             total.bytes += scan.bytes;
         }
         Ok(total)
+    })
+    .await
+}
+
+/// Vrai si ce dossier est déjà celui d'une sauvegarde ou d'une copie : choisi comme
+/// destination, il est utilisé tel quel au lieu de recevoir un sous-dossier.
+#[tauri::command]
+async fn is_backup_folder(path: String) -> Result<bool, String> {
+    blocking(move || {
+        let dir = Path::new(&path);
+        Ok(Kopia::repo_exists(dir) || mirror::is_copy_folder(dir))
+    })
+    .await
+}
+
+/// Les versions d'une copie de fichiers, de la plus récente à la plus ancienne.
+#[tauri::command]
+async fn copy_versions(job_id: String) -> Result<Vec<mirror::VersionInfo>, String> {
+    blocking(move || {
+        let job = Store::default_location()?.find_job(&job_id)?;
+        if job.kind != JobKind::Simple {
+            return Err("Ce plan n'est pas une copie de fichiers.".to_string());
+        }
+        mirror::list_versions(Path::new(&job.repo_dir), &job.id)
     })
     .await
 }
@@ -797,12 +841,15 @@ pub fn run() {
             jobs_list,
             job_create,
             job_update,
+            jobs_progress,
             job_delete,
             job_run_now,
             job_reschedule,
             job_snapshots,
             job_export,
             sources_size,
+            is_backup_folder,
+            copy_versions,
             drives_list,
             cloud_folders,
             suggested_folders,
@@ -810,6 +857,7 @@ pub fn run() {
             folder_children,
             settings_get,
             settings_set_notifications,
+            settings_set_progress,
             notification_test,
             exports_list,
             export_forget,
