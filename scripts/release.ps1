@@ -93,8 +93,14 @@ if ($Publish) {
         $onRemote = git -C $root branch -r --contains $head
         if (-not $onRemote) { throw "Le commit $head n'est pas encore sur GitHub : pousse-le avant de publier." }
     }
-    gh release view $tag --repo $github *> $null
-    if ($LASTEXITCODE -eq 0) { throw "La Release $tag existe déjà : augmente la version dans Cargo.toml." }
+    # « release not found » arrive sur la sortie d'erreur : avec 'Stop', PowerShell 5.1 en
+    # ferait une erreur fatale. Seul le code de retour compte ici.
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    gh release view $tag --repo $github 2>&1 | Out-Null
+    $exists = $LASTEXITCODE -eq 0
+    $ErrorActionPreference = $previous
+    if ($exists) { throw "La Release $tag existe déjà : augmente la version dans Cargo.toml." }
 }
 
 $out = Join-Path $root "release\$version"
