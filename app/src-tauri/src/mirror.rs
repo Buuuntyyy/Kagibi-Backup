@@ -387,6 +387,22 @@ fn marked_names(dest: &Path, job_id: &str, sources: &[String]) -> Result<Vec<Str
         .collect()
 }
 
+/// Ce que la copie contient aujourd'hui : un dossier par source, à la racine, ou dans la
+/// dernière version si elle en garde. Seuls ceux qui existent.
+pub fn current_folders(dest: &Path, job_id: &str, sources: &[String]) -> Result<Vec<PathBuf>, String> {
+    let names = marked_names(dest, job_id, sources)?;
+    let marker = read_marker(dest, job_id).ok_or_else(wrong_destination)?;
+    let base = if marker.versioned {
+        match list_versions(dest, job_id)?.first() {
+            Some(latest) => PathBuf::from(&latest.path),
+            None => return Ok(Vec::new()),
+        }
+    } else {
+        dest.to_path_buf()
+    };
+    Ok(names.iter().map(|n| base.join(n)).filter(|p| p.is_dir()).collect())
+}
+
 // ---------------------------------------------------------------------------
 // Copie
 // ---------------------------------------------------------------------------

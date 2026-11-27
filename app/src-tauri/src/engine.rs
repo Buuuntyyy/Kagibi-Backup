@@ -529,6 +529,17 @@ impl Kopia {
         self.run(password, &args).map(|_| ())
     }
 
+    /// Recopie tout le dépôt (toujours chiffré, toutes ses versions) dans un dossier neuf :
+    /// un second dépôt identique, qui s'ouvre avec le même mot de passe.
+    pub fn sync_to(&self, password: &str, target: &Path) -> Result<(), String> {
+        let path = format!("--path={}", target.display());
+        self.run(
+            password,
+            &["repository", "sync-to", "filesystem", &path, "--times", "--parallel=4"],
+        )
+        .map(|_| ())
+    }
+
     /// Lance une sauvegarde d'un dossier.
     pub fn snapshot_create(&self, source: &Path, password: &str) -> Result<(), String> {
         let src = source.to_string_lossy();

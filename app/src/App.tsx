@@ -13,6 +13,7 @@ import Help from "./Help";
 import Overview from "./Overview";
 import JobPage from "./JobPage";
 import Settings from "./Settings";
+import Carry from "./Carry";
 import { useSnapshots } from "./useSnapshots";
 import {
   CloudFolder,
@@ -131,6 +132,8 @@ function App() {
     step?: number;
   } | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
+  // Fenêtre « Exporter une sauvegarde » : la sauvegarde déjà choisie, s'il y en a une.
+  const [carry, setCarry] = useState<{ jobId: string | null } | null>(null);
   // `n` change à chaque demande : l'écran repart de la version demandée.
   const [recovery, setRecovery] = useState<{ job: string | null; snapshot: string | null; n: number }>({ job: null, snapshot: null, n: 0 });
   const [drives, setDrives] = useState<Drive[] | null>(null);
@@ -386,6 +389,8 @@ function App() {
             onAdd={(paths) => addFolders(paths)}
             onOpenJob={openJob}
             onRecover={recover}
+            onRecoverAny={() => recover(null)}
+            onCarry={() => setCarry({ jobId: null })}
             onFolders={() => setView("folders")}
           />
         )}
@@ -403,6 +408,7 @@ function App() {
             onReschedule={() => reschedule(open)}
             onEdit={(step) => setWizard({ kind: open.kind, edit: open, step })}
             onDelete={() => remove(open)}
+            onCarry={() => setCarry({ jobId: open.id })}
             onRecover={(snapshot) => recover(open.id, snapshot)}
             onReload={() => reload(open.id)}
             onOpen={openFolder}
@@ -456,6 +462,10 @@ function App() {
             }
           }}
         />
+      )}
+
+      {carry && jobs && (
+        <Carry jobs={jobs} initialJobId={carry.jobId} drives={drives} onClose={() => setCarry(null)} />
       )}
 
       {notice && <Toast notice={notice} onClose={closeNotice} />}

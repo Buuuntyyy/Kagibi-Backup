@@ -673,6 +673,48 @@ button.back {
   gap: 2px;
 }
 
+/* Les trois actions de la vue d'ensemble : grandes, au clavier comme à la souris. */
+.welcome.actions {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-bottom: 26px;
+}
+
+.welcome.actions button {
+  min-height: 86px;
+}
+
+/* Fenêtre étroite : les trois l'une sous l'autre plutôt qu'une orpheline. */
+@media (max-width: 880px) {
+  .welcome.actions {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .welcome.actions button {
+    min-height: 0;
+    padding: 12px 16px;
+  }
+}
+
+.welcome.actions strong {
+  font-size: 15px;
+}
+
+/* Après la liste des sauvegardes et sa note : un vrai temps de respiration. */
+.lead.carry-where {
+  margin-top: 24px;
+}
+
+.carry-done .lead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.carry-done p + p {
+  margin-top: 10px;
+}
+
 /* ---- Page d'une sauvegarde --------------------------------------------------------- */
 
 .version-row {

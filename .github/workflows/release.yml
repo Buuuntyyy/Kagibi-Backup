@@ -1,0 +1,64 @@
+# Publication automatique d'une mise à jour : pousser une étiquette v<version> (la version
+# de app/src-tauri/Cargo.toml) construit l'installeur signé et crée la Release GitHub, que
+# les applications installées trouvent ensuite toutes seules.
+#
+#   git tag -a v0.2.0 -m "Ce qui change, en une ou deux phrases."
+#   git push origin v0.2.0
+#
+# Le message de l'étiquette devient la note affichée dans l'application.
+# Secrets à créer une fois dans le dépôt (Settings > Secrets and variables > Actions) :
+#   TAURI_SIGNING_PRIVATE_KEY           contenu du fichier kagibi-updater.key
+#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  son mot de passe
+
+name: Publier une mise à jour
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri
+
+      - name: Kopia embarqué (somme de contrôle vérifiée)
+        shell: pwsh
+        run: powershell -ExecutionPolicy Bypass -File scripts/fetch-kopia.ps1
+
+      - name: Dépendances de l'interface
+        working-directory: app
+        run: npm ci
+
+      - name: Tests
+        working-directory: app/src-tauri
+        run: cargo test
+
+      - name: Construire, signer et publier
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch --force origin "refs/tags/${env:GITHUB_REF_NAME}:refs/tags/${env:GITHUB_REF_NAME}"
+          $notes = (git for-each-ref "refs/tags/${env:GITHUB_REF_NAME}" --format='%(contents)').Trim()
+          powershell -ExecutionPolicy Bypass -File scripts/release.ps1 -Notes "$notes" -Publish

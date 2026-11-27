@@ -92,7 +92,7 @@ const FRENCH: Section[] = [
       {
         q: "Comment créer ma première sauvegarde ?",
         a: [
-          "Clique sur « Nouvelle sauvegarde » (dans la barre de gauche, ou à côté de « Mes sauvegardes » sur la « Vue d'ensemble »), puis laisse-toi guider : le type, les dossiers, la destination, la fréquence et, pour une sauvegarde sécurisée, le mot de passe.",
+          "Clique sur « Créer une sauvegarde » en haut de la « Vue d'ensemble » (ou sur « Nouvelle sauvegarde » dans la barre de gauche), puis laisse-toi guider : le type, les dossiers, la destination, la fréquence et, pour une sauvegarde sécurisée, le mot de passe.",
           "Si le dossier choisi contient déjà une sauvegarde protégée par un autre mot de passe, rien n'est créé : retape le mot de passe de cette sauvegarde, ou choisis un autre dossier.",
           "Tu peux aussi partir de la « Vue d'ensemble » : clique sur « Ajouter » à côté d'un dossier, ou sur « Voir les sous-dossiers » pour n'en protéger qu'une partie avec « Sauvegarder » ou « Copier ».",
         ],
@@ -160,7 +160,7 @@ const FRENCH: Section[] = [
       {
         q: "Comment retrouver un fichier perdu ou une ancienne version ?",
         a: [
-          "Ouvre « Récupérer » (ou la sauvegarde elle-même, qui montre sa frise des versions). Choisis la date d'avant le problème, le dossier où copier les fichiers (Téléchargements est proposé), puis « Récupérer cette version ».",
+          "Clique sur « Récupérer des fichiers » en haut de la « Vue d'ensemble » (ou ouvre la sauvegarde elle-même, qui montre sa frise des versions). Choisis la date d'avant le problème, le dossier où copier les fichiers (Téléchargements est proposé), puis « Récupérer cette version ».",
           "Les fichiers de cette version sont copiés dans un nouveau dossier, à l'endroit que tu indiques, lisibles dans l'Explorateur. Tu y prends ce dont tu as besoin. Tes fichiers actuels et la sauvegarde ne sont pas modifiés.",
         ],
       },
@@ -270,6 +270,15 @@ const FRENCH: Section[] = [
           "Clique sur la sauvegarde dans la barre de gauche, puis sur « Modifier » à côté de ce que tu veux changer, et sur « Enregistrer ». Le nom, les dossiers, la destination, la fréquence et les versions sont modifiables. Le type et le mot de passe ne le sont pas : pour cela, crée une nouvelle sauvegarde.",
           "Changer de destination repart de zéro dans le nouveau dossier. L'ancien n'est ni déplacé ni effacé : les anciennes versions d'une sauvegarde sécurisée se retrouvent par « Récupérer », puis « Ouvrir un autre disque… ».",
           "Un dossier retiré n'est plus mis à jour, mais ce qui a déjà été enregistré reste sur la destination.",
+        ],
+      },
+      {
+        q: "Exporter une sauvegarde (l'emporter ou en garder un double)",
+        a: [
+          "Clique sur « Exporter une sauvegarde » en haut de la « Vue d'ensemble » (ou sur « Exporter cette sauvegarde » sur sa page), choisis la sauvegarde puis l'endroit : un autre disque, une clé USB ou un dossier. Un nouveau dossier à son nom y est créé ; rien n'est remplacé.",
+          "- Une sauvegarde sécurisée est copiée entière, toujours chiffrée, avec toutes ses anciennes versions. Sur un autre ordinateur, installe Kagibi Backup, puis « Récupérer », « Ouvrir un autre disque… », avec le même mot de passe.",
+          "- Une copie de fichiers est copiée telle qu'elle est aujourd'hui (sa dernière version s'il y en a), en fichiers ordinaires lisibles partout, sans les anciennes versions.",
+          "L'export est un double à un moment donné : il n'est pas mis à jour tout seul. Exporte de nouveau pour le rafraîchir. Pendant l'export, la sauvegarde ne se lance pas ; ne débranche pas le disque.",
         ],
       },
       {

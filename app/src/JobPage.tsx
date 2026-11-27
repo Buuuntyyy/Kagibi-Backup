@@ -246,6 +246,7 @@ export default function JobPage({
   onReschedule,
   onEdit,
   onDelete,
+  onCarry,
   onRecover,
   onReload,
   onOpen,
@@ -261,6 +262,8 @@ export default function JobPage({
   /** Ouvre la modification à une étape de l'assistant (4 : le résumé). */
   onEdit: (step: number) => void;
   onDelete: () => void;
+  /** Exporter cette sauvegarde entière ailleurs. */
+  onCarry: () => void;
   onRecover: (snapshotId: string) => void;
   onReload: () => void;
   onOpen: (path: string, missing: string) => void;
@@ -347,6 +350,9 @@ export default function JobPage({
               ))}
             </ul>
             <Space place={place} />
+            <button className="link" disabled={running} onClick={onCarry}>
+              Exporter cette {simple ? "copie" : "sauvegarde"}
+            </button>
             <button className="link danger" disabled={running} onClick={onDelete}>
               Supprimer cette {simple ? "copie" : "sauvegarde"}
             </button>

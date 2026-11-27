@@ -1,5 +1,6 @@
 pub mod alerts;
 pub mod browse;
+pub mod carry;
 pub mod cloud;
 pub mod coverage;
 pub mod drives;
@@ -582,6 +583,29 @@ async fn sources_size(sources: Vec<String>) -> Result<mirror::Scan, String> {
     .await
 }
 
+/// Taille d'une sauvegarde à exporter (le dépôt entier, ou la copie telle qu'elle est).
+#[tauri::command]
+async fn job_carry_size(job_id: String) -> Result<u64, String> {
+    blocking(move || carry::size(&Store::default_location()?.find_job(&job_id)?)).await
+}
+
+/// Exporte une sauvegarde entière dans un nouveau dossier de `target` ; renvoie ce dossier.
+#[tauri::command]
+async fn job_carry(job_id: String, target: String) -> Result<String, String> {
+    blocking(move || {
+        let store = Store::default_location()?;
+        let job = store.find_job(&job_id)?;
+        let password = match job.kind {
+            JobKind::Protected => secrets::get(&job.id)?,
+            JobKind::Simple => String::new(),
+        };
+        let binary = Kopia::locate();
+        carry::carry(&store, binary.as_deref(), &job, &password, Path::new(&target))
+            .map(|dir| dir.to_string_lossy().into_owned())
+    })
+    .await
+}
+
 /// Vrai si ce dossier est déjà celui d'une sauvegarde ou d'une copie : choisi comme
 /// destination, il est utilisé tel quel au lieu de recevoir un sous-dossier.
 #[tauri::command]
@@ -849,6 +873,8 @@ pub fn run() {
             job_export,
             sources_size,
             is_backup_folder,
+            job_carry_size,
+            job_carry,
             copy_versions,
             drives_list,
             cloud_folders,

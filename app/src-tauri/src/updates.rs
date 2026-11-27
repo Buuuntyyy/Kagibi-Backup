@@ -1,7 +1,9 @@
 //! Mises à jour de l'application.
 //!
-//! Publication (voir README, « Publier une mise à jour ») : `scripts/release.ps1` construit
-//! l'installeur signé et le fichier `latest.json`, à déposer à l'adresse [`ENDPOINT`].
+//! Publication (voir README, « Publier une mise à jour ») : une Release GitHub par version,
+//! avec l'installeur signé et le fichier `latest.json` ([`ENDPOINT`] pointe sur celui de la
+//! dernière Release). `scripts/release.ps1 -Publish` la crée, ou la publication automatique
+//! quand on pousse une étiquette `v<version>` (`.github/workflows/release.yml`).
 //!
 //! Côté utilisateur :
 //! - la fenêtre cherche une mise à jour à l'ouverture et l'annonce dans un bandeau ;
@@ -21,9 +23,13 @@ use semver::Version;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
-/// Adresse du fichier de version. **Provisoire** : à remplacer par l'adresse réelle avant
-/// la première diffusion, elle ne pourra plus changer ensuite pour les versions installées.
-pub const ENDPOINT: &str = "https://kagibi.cloud/backup/updates/latest.json";
+/// Adresse du fichier de version : celui de la dernière Release publique du dépôt GitHub
+/// (GitHub redirige vers le fichier, la redirection est suivie). Elle est intégrée à chaque
+/// version installée : **ne plus la changer** après la première diffusion, sinon les
+/// versions déjà installées ne trouveraient plus les mises à jour. Le dépôt doit rester
+/// public, et ne jamais être renommé ni déplacé.
+pub const ENDPOINT: &str =
+    "https://github.com/Buuuntyyy/Kagibi-Backup/releases/latest/download/latest.json";
 
 /// Redirige la recherche vers une autre adresse (essais de bout en bout). Sans danger : la
 /// signature de l'installeur est toujours vérifiée avec la clé intégrée.

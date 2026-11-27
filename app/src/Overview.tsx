@@ -1,6 +1,6 @@
-// Vue d'ensemble : une réponse (« suis-je protégé ? »), les sauvegardes avec leur
-// historique récent, les dossiers de l'ordinateur et les destinations. Un seul bouton plein
-// à l'écran, celui de la chose à faire.
+// Vue d'ensemble : une réponse (« suis-je protégé ? »), les trois actions courantes (créer,
+// récupérer, exporter), les sauvegardes avec leur historique récent, les dossiers de
+// l'ordinateur et les destinations. Un seul bouton plein à l'écran, celui de la chose à faire.
 
 import {
   CloudFolder,
@@ -31,7 +31,7 @@ import { useSizes } from "./Computer";
 import { SnapState } from "./useSnapshots";
 import { keepsHistory, retentionLabel } from "./VersionOptions";
 import { Counter, Dot, Section, Space, Strip } from "./parts";
-import { IconCopy, IconLock, IconPlus } from "./icons";
+import { IconCopy, IconExternal, IconLock, IconPlus, IconRestore } from "./icons";
 
 export interface OverviewProps {
   jobs: Job[];
@@ -48,7 +48,48 @@ export interface OverviewProps {
   onAdd: (paths: string[]) => void;
   onOpenJob: (id: string) => void;
   onRecover: (jobId: string, snapshotId: string) => void;
+  /** L'écran « Récupérer », sans sauvegarde choisie. */
+  onRecoverAny: () => void;
+  /** Exporter une sauvegarde entière ailleurs. */
+  onCarry: () => void;
   onFolders: () => void;
+}
+
+/** Les trois choses qu'on vient faire : en grand, juste sous la réponse. */
+function Actions({ onCreate, onRecoverAny, onCarry }: OverviewProps) {
+  const actions = [
+    {
+      icon: <IconPlus />,
+      title: "Créer une sauvegarde",
+      text: "Protéger des dossiers, une fois ou automatiquement.",
+      run: () => onCreate(null),
+    },
+    {
+      icon: <IconRestore />,
+      title: "Récupérer des fichiers",
+      text: "Retrouver un fichier perdu ou revenir à une version d'avant.",
+      run: onRecoverAny,
+    },
+    {
+      icon: <IconExternal />,
+      title: "Exporter une sauvegarde",
+      text: "La copier entière sur un autre disque, pour l'emporter ou en garder un double.",
+      run: onCarry,
+    },
+  ];
+  return (
+    <nav className="welcome actions" aria-label="Actions">
+      {actions.map((a) => (
+        <button key={a.title} onClick={a.run}>
+          {a.icon}
+          <span>
+            <strong>{a.title}</strong>
+            <span className="muted">{a.text}</span>
+          </span>
+        </button>
+      ))}
+    </nav>
+  );
 }
 
 function listNames(names: string[]): string {
@@ -159,21 +200,14 @@ function Recent({ job, state }: { job: Job; state: SnapState | undefined }) {
   );
 }
 
-function Backups({ jobs, running, progress, snapshots, drives, clouds, onRun, onReschedule, onOpenJob, onCreate }: OverviewProps) {
+function Backups({ jobs, running, progress, snapshots, drives, clouds, onRun, onReschedule, onOpenJob }: OverviewProps) {
   // Les plans à problème d'abord, puis les automatiques, puis ceux à la demande.
   const sorted = [...jobs].sort((a, b) => {
     const rank = (j: Job) => (needsAttention(j) ? 0 : isAutomatic(j.schedule) ? 1 : 2);
     return rank(a) - rank(b) || a.name.localeCompare(b.name, "fr");
   });
   return (
-    <Section
-      title="Mes sauvegardes"
-      action={
-        <button className="small-btn" onClick={() => onCreate(null)}>
-          <IconPlus size={14} /> Nouvelle sauvegarde
-        </button>
-      }
-    >
+    <Section title="Mes sauvegardes">
       <ul className="rows">
         {sorted.map((job) => {
           const busy = running.includes(job.id);
@@ -347,6 +381,13 @@ function Welcome(props: OverviewProps) {
             <span className="muted">Des fichiers lisibles partout, une fois ou régulièrement.</span>
           </span>
         </button>
+        <button onClick={props.onRecoverAny}>
+          <IconRestore />
+          <span>
+            <strong>J'ai déjà une sauvegarde</strong>
+            <span className="muted">La récupérer depuis son disque, par exemple sur un nouvel ordinateur.</span>
+          </span>
+        </button>
       </div>
       <Folders {...props} />
     </>
@@ -358,6 +399,7 @@ export default function Overview(props: OverviewProps) {
   return (
     <>
       <Headline {...props} />
+      <Actions {...props} />
       <Backups {...props} />
       <div className="columns">
         <Folders {...props} />

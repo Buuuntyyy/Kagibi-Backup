@@ -67,11 +67,16 @@ Pas encore : signature de code (Windows SmartScreen affichera un avertissement),
 
 ## Publier une mise à jour
 
-Fonctionnement côté application : voir `app/src-tauri/src/updates.rs`. Tant que
-`app\src-tauri\updater-key.pub` est vide, les mises à jour sont désactivées. **Une version
-diffusée sans clé ne pourra jamais se mettre à jour seule** : la clé et l'adresse
-(`ENDPOINT` dans `updates.rs`, provisoire) doivent être fixées avant la première diffusion,
-et ne plus changer ensuite.
+Les mises à jour passent par les **Releases GitHub** de ce dépôt : l'application lit le
+`latest.json` de la dernière Release publique (`ENDPOINT` dans
+`app/src-tauri/src/updates.rs`), qui désigne l'installeur signé de cette Release. Un simple
+`git push` ne publie rien : il faut une Release. Le dépôt doit rester **public** et ne
+jamais être renommé ni déplacé, sinon les versions installées ne trouvent plus les mises à
+jour.
+
+Tant que `app\src-tauri\updater-key.pub` est vide, les mises à jour sont désactivées.
+**Une version diffusée sans clé ne pourra jamais se mettre à jour seule** : ceux qui l'ont
+devront réinstaller à la main une version construite avec la clé.
 
 **Une seule fois : créer la clé de signature.**
 
@@ -81,35 +86,56 @@ npx tauri signer generate -w $env:USERPROFILE\.tauri\kagibi-updater.key
 ```
 
 La commande demande un mot de passe et crée deux fichiers. Copier le contenu de
-`kagibi-updater.key.pub` dans `app\src-tauri\updater-key.pub` (versionné). La clé privée
-(`kagibi-updater.key`) reste **hors du projet** ; en garder une copie sûre (gestionnaire de
-mots de passe et support hors ligne) : la perdre empêche définitivement toute mise à jour
-des installations existantes, la laisser fuiter permet à n'importe qui d'en publier.
+`kagibi-updater.key.pub` dans `app\src-tauri\updater-key.pub` (versionné), valider et
+pousser. La clé privée (`kagibi-updater.key`) reste **hors du projet** ; en garder une copie
+sûre (gestionnaire de mots de passe et support hors ligne) : la perdre empêche
+définitivement toute mise à jour des installations existantes, la laisser fuiter permet à
+n'importe qui d'en publier.
+
+Pour la publication automatique, ajouter aussi deux secrets au dépôt (GitHub, Settings >
+Secrets and variables > Actions) : `TAURI_SIGNING_PRIVATE_KEY` (le **contenu** du fichier
+`kagibi-updater.key`) et `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (son mot de passe).
 
 **À chaque version.**
 
 1. Augmenter `version` dans `app\src-tauri\Cargo.toml` (seul endroit où elle est fixée :
-   `tauri.conf.json` n'en a pas, un test le vérifie).
-2. Construire l'installeur signé et `latest.json` :
+   `tauri.conf.json` n'en a pas, un test le vérifie), valider et pousser.
+2. Publier, au choix :
+   - **automatiquement** : pousser une étiquette du même numéro ; son message devient la
+     note affichée dans l'application. GitHub construit, signe et publie la Release
+     (`.github/workflows/release.yml`, une quinzaine de minutes ; suivi dans l'onglet
+     « Actions » du dépôt).
 
-   ```powershell
-   $env:TAURI_SIGNING_PRIVATE_KEY = "$env:USERPROFILE\.tauri\kagibi-updater.key"
-   $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = Read-Host "Mot de passe de la clé"
-   powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Notes "Ce qui change, en une ou deux phrases."
-   ```
+     ```powershell
+     git tag -a v0.2.0 -m "Ce qui change, en une ou deux phrases."
+     git push origin v0.2.0
+     ```
 
-3. Mettre en ligne le contenu de `release\<version>\` : d'abord l'installeur dans
-   `<dossier>/<version>/`, **ensuite** `latest.json` à la place du précédent.
+   - **depuis ce PC** (`gh` connecté au compte du dépôt) :
+
+     ```powershell
+     $env:TAURI_SIGNING_PRIVATE_KEY = "$env:USERPROFILE\.tauri\kagibi-updater.key"
+     $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = Read-Host "Mot de passe de la clé"
+     powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Notes "Ce qui change." -Publish
+     ```
+
+   `scripts\release.ps1 -Plan` affiche ce qui serait publié, sans rien construire. Dans les
+   deux cas la Release est d'abord créée en brouillon avec ses deux fichiers, puis rendue
+   publique d'un coup : une application ne voit jamais une Release à moitié envoyée. Une
+   version déjà publiée est refusée.
 
 Les applications installées le voient à leur prochaine ouverture (puis toutes les 6 heures)
 et par la surveillance quotidienne de 11 h (notification, une fois par version).
 Pas de retour en arrière : pour corriger une version défectueuse, publier une version
-supérieure. Installer à la main une version plus ancienne passe par une désinstallation
-hors mode mise à jour, qui retire les tâches des plans (l'application propose ensuite
-« Réactiver » pour chacun ; constaté le 25/11/2026).
+supérieure (ne pas supprimer la Release fautive avant, sinon la « dernière » redevient la
+précédente, sans conséquence grave). Installer à la main une version plus ancienne passe
+par une désinstallation hors mode mise à jour, qui retire les tâches des plans
+(l'application propose ensuite « Réactiver » pour chacun ; constaté le 25/11/2026).
 `KAGIBI_UPDATE_URL` redirige la recherche vers une autre adresse, pour les essais (la
 signature reste vérifiée). Une adresse en `http` n'est acceptée que par une version
 construite avec `dangerousInsecureTransportProtocol` (essais uniquement).
+L'application n'est pas signée numériquement : Windows SmartScreen avertit à chaque
+installation, et Defender peut la bloquer (voir « Distribution » dans ARCHITECTURE).
 
 ## Tests
 

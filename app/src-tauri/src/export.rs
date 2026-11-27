@@ -49,7 +49,7 @@ pub fn source_name(source_path: &str) -> String {
 
 /// Crée un nouveau sous-dossier dans `parent` et le renvoie. `create_dir` échoue si le
 /// dossier existe : on ne réutilise donc jamais un dossier déjà là, même en cas de course.
-fn create_unique_subdir(parent: &Path, base_name: &str) -> Result<PathBuf, String> {
+pub(crate) fn create_unique_subdir(parent: &Path, base_name: &str) -> Result<PathBuf, String> {
     for n in 1..=999 {
         let name = if n == 1 {
             base_name.to_string()

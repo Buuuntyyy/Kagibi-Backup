@@ -53,7 +53,7 @@ export const ENGLISH: Section[] = [
       {
         q: "How do I create my first backup?",
         a: [
-          "Click “Nouvelle sauvegarde” (New backup), in the left bar or next to “Mes sauvegardes” (My backups) on the “Vue d'ensemble” (Overview), then follow the steps: the type, the folders, the destination, how often and, for a secure backup, the password.",
+          "Click “Créer une sauvegarde” (Create a backup) at the top of the “Vue d'ensemble” (Overview), or “Nouvelle sauvegarde” (New backup) in the left bar, then follow the steps: the type, the folders, the destination, how often and, for a secure backup, the password.",
           "If the chosen folder already holds a backup protected by another password, nothing is created: type that backup's password again, or choose another folder.",
           "You can also start from the “Vue d'ensemble” (Overview): click “Ajouter” (Add) next to a folder, or “Voir les sous-dossiers” (Show subfolders) to protect only part of it with “Sauvegarder” (Back up) or “Copier” (Copy).",
         ],
@@ -121,7 +121,7 @@ export const ENGLISH: Section[] = [
       {
         q: "How do I find a lost file or an old version?",
         a: [
-          "Open “Récupérer” (Recover), or the backup itself, which shows its timeline of versions. Choose the date before the problem, the folder to copy the files to (Downloads is suggested), then “Récupérer cette version” (Recover this version).",
+          "Click “Récupérer des fichiers” (Recover files) at the top of the “Vue d'ensemble” (Overview), or open the backup itself, which shows its timeline of versions. Choose the date before the problem, the folder to copy the files to (Downloads is suggested), then “Récupérer cette version” (Recover this version).",
           "The files of that version are copied into a new folder, where you said, readable in File Explorer. Take what you need from it. Your current files and the backup are not changed.",
         ],
       },
@@ -231,6 +231,15 @@ export const ENGLISH: Section[] = [
           "Click the backup in the left bar, then “Modifier” (Edit) next to what you want to change, and “Enregistrer” (Save). The name, folders, destination, schedule and versions can be changed. The type and the password cannot: for that, create a new backup.",
           "Changing the destination starts from scratch in the new folder. The old one is neither moved nor deleted: the old versions of a secure backup can be found through “Récupérer” (Recover), then “Ouvrir un autre disque…” (Open another drive…).",
           "A folder you remove is no longer updated, but what was already stored stays at the destination.",
+        ],
+      },
+      {
+        q: "Exporting a backup (to carry it or keep a spare)",
+        a: [
+          "Click “Exporter une sauvegarde” (Export a backup) at the top of the “Vue d'ensemble” (Overview), or “Exporter cette sauvegarde” (Export this backup) on its page, choose the backup then the place: another drive, a USB stick or a folder. A new folder named after it is created there; nothing is replaced.",
+          "- A secure backup is copied whole, still encrypted, with all its old versions. On another computer, install Kagibi Backup, then “Récupérer” (Recover), “Ouvrir un autre disque…” (Open another drive…), with the same password.",
+          "- A file copy is copied as it is today (its latest version if it has any), as ordinary files readable anywhere, without the old versions.",
+          "The export is a spare taken at one moment: it is not updated on its own. Export again to refresh it. During the export, the backup does not run; do not unplug the drive.",
         ],
       },
       {

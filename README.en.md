@@ -66,10 +66,15 @@ Not yet: code signing (Windows SmartScreen will show a warning), macOS.
 
 ## Publishing an update
 
-How the app side works: see `app/src-tauri/src/updates.rs`. As long as
-`app\src-tauri\updater-key.pub` is empty, updates are disabled. **A version shipped without
-a key can never update itself**: the key and the address (`ENDPOINT` in `updates.rs`,
-provisional) must be set before the first release, and never change afterwards.
+Updates go through this repository's **GitHub Releases**: the app reads the `latest.json` of
+the latest public Release (`ENDPOINT` in `app/src-tauri/src/updates.rs`), which points to
+that Release's signed installer. A plain `git push` publishes nothing: a Release is needed.
+The repository must stay **public** and never be renamed or moved, otherwise installed
+versions no longer find updates.
+
+As long as `app\src-tauri\updater-key.pub` is empty, updates are disabled. **A version
+shipped without a key can never update itself**: whoever has it will need to reinstall by
+hand a version built with the key.
 
 **Once: create the signing key.**
 
@@ -79,34 +84,55 @@ npx tauri signer generate -w $env:USERPROFILE\.tauri\kagibi-updater.key
 ```
 
 The command asks for a password and creates two files. Copy the content of
-`kagibi-updater.key.pub` into `app\src-tauri\updater-key.pub` (committed). The private key
-(`kagibi-updater.key`) stays **outside the project**; keep a safe copy of it (password
-manager and offline media): losing it permanently prevents any update of existing
-installations, leaking it lets anyone publish one.
+`kagibi-updater.key.pub` into `app\src-tauri\updater-key.pub` (committed), commit and push.
+The private key (`kagibi-updater.key`) stays **outside the project**; keep a safe copy of
+it (password manager and offline media): losing it permanently prevents any update of
+existing installations, leaking it lets anyone publish one.
+
+For automatic publishing, also add two secrets to the repository (GitHub, Settings >
+Secrets and variables > Actions): `TAURI_SIGNING_PRIVATE_KEY` (the **content** of the
+`kagibi-updater.key` file) and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (its password).
 
 **For each version.**
 
 1. Raise `version` in `app\src-tauri\Cargo.toml` (the only place it is set:
-   `tauri.conf.json` has none, a test checks this).
-2. Build the signed installer and `latest.json`:
+   `tauri.conf.json` has none, a test checks this), commit and push.
+2. Publish, either:
+   - **automatically**: push a tag with the same number; its message becomes the note
+     shown in the app. GitHub builds, signs and publishes the Release
+     (`.github/workflows/release.yml`, about fifteen minutes; follow it in the repository's
+     "Actions" tab).
 
-   ```powershell
-   $env:TAURI_SIGNING_PRIVATE_KEY = "$env:USERPROFILE\.tauri\kagibi-updater.key"
-   $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = Read-Host "Key password"
-   powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Notes "What changes, in one or two sentences."
-   ```
+     ```powershell
+     git tag -a v0.2.0 -m "What changes, in one or two sentences."
+     git push origin v0.2.0
+     ```
 
-3. Upload the content of `release\<version>\`: first the installer into
-   `<folder>/<version>/`, **then** `latest.json` in place of the previous one.
+   - **from this PC** (`gh` signed in to the repository's account):
+
+     ```powershell
+     $env:TAURI_SIGNING_PRIVATE_KEY = "$env:USERPROFILE\.tauri\kagibi-updater.key"
+     $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = Read-Host "Key password"
+     powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Notes "What changes." -Publish
+     ```
+
+   `scripts\release.ps1 -Plan` shows what would be published, without building anything.
+   Either way the Release is first created as a draft with its two files, then made public
+   at once: an app never sees a half-uploaded Release. A version already published is
+   refused.
 
 Installed apps see it the next time they open (then every 6 hours) and through the daily
 check at 11:00 (a notification, once per version). There is no rollback: to fix a faulty
-version, publish a higher one. Installing an older version by hand goes through an
-uninstall outside update mode, which removes the plans' tasks (the app then offers
-« Réactiver », Reactivate, for each one; observed on 25/11/2026).
+version, publish a higher one (do not delete the faulty Release first, otherwise the
+"latest" becomes the previous one again, which does no serious harm). Installing an older
+version by hand goes through an uninstall outside update mode, which removes the plans'
+tasks (the app then offers « Réactiver », Reactivate, for each one; observed on
+25/11/2026).
 `KAGIBI_UPDATE_URL` points the check to another address, for testing (the signature is
 still checked). An `http` address is only accepted by a build made with
 `dangerousInsecureTransportProtocol` (testing only).
+The app is not code-signed: Windows SmartScreen warns at each installation, and Defender
+may block it (see "Distribution" in ARCHITECTURE).
 
 ## Tests
 
