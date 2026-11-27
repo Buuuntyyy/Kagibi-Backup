@@ -340,14 +340,22 @@ input[type="radio"] {
   padding-top: 12px;
 }
 
+/* Le contenu occupe toute la largeur de la fenêtre ; seuls les textes longs gardent une
+   largeur de lecture (70ch). */
 .main {
   min-width: 0;
-  max-width: 1120px;
   padding: 22px 28px 48px;
 }
 
+/* Pages de lecture et de réglages : une colonne de lecture, centrée sur grand écran. */
 .narrow {
-  max-width: 680px;
+  max-width: 760px;
+  margin-inline: auto;
+}
+
+@media (min-width: 1600px) {
+  .main { padding: 28px 44px 56px; }
+  .columns { column-gap: 44px; }
 }
 
 @media (max-width: 760px) {
