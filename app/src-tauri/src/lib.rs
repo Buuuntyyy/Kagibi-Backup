@@ -827,18 +827,22 @@ async fn update_install(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
-        // En premier, comme le demande le module : une seconde ouverture de l'application
-        // (menu Démarrer, fin d'installation…) s'arrête aussitôt et ramène la fenêtre déjà
-        // ouverte. Ne concerne pas `--run-job` ni `--check-alerts`, traités avant (main.rs).
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            use tauri::Manager;
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.unminimize();
-                let _ = window.show();
-                let _ = window.set_focus();
-            }
-        }))
+    let builder = tauri::Builder::default();
+    // En premier, comme le demande le module : une seconde ouverture de l'application
+    // (menu Démarrer, fin d'installation…) s'arrête aussitôt et ramène la fenêtre déjà
+    // ouverte. Ne concerne pas `--run-job` ni `--check-alerts`, traités avant (main.rs).
+    // Pas en développement : la version installée porte le même identifiant, et
+    // `npm run tauri dev` se fermait aussitôt en ramenant celle-ci (constaté le 27/11/2026).
+    #[cfg(not(debug_assertions))]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        use tauri::Manager;
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.unminimize();
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+    }));
+    builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         // Clé publique intégrée au programme (`updater-key.pub`), pas dans la configuration :
@@ -852,6 +856,9 @@ pub fn run() {
             use tauri::Manager;
             for window in app.webview_windows().values() {
                 window_icon::apply(&window.as_ref().window());
+                // Pour ne jamais la confondre avec la version installée, ouverte à côté.
+                #[cfg(debug_assertions)]
+                let _ = window.set_title("Kagibi Backup (développement)");
             }
             Ok(())
         })
