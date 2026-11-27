@@ -525,6 +525,21 @@ async fn coverage_list() -> Result<Vec<coverage::Entry>, String> {
     .await
 }
 
+/// Les autres disques de l'ordinateur et ce qui en est sauvegardé.
+#[tauri::command]
+async fn drives_coverage() -> Result<Vec<coverage::DriveCover>, String> {
+    blocking(|| {
+        let store = Store::default_location()?;
+        let plans = plan_infos(&store)?;
+        let destinations: Vec<(String, String)> =
+            store.load_jobs()?.into_iter().map(|j| (j.name, j.repo_dir)).collect();
+        let virtual_drives: Vec<String> =
+            cloud::list().into_iter().filter_map(|c| c.drive_root).collect();
+        Ok(coverage::drives(drives::list(), &virtual_drives, &destinations, &plans))
+    })
+    .await
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ChildFolder {
@@ -887,6 +902,7 @@ pub fn run() {
             cloud_folders,
             suggested_folders,
             coverage_list,
+            drives_coverage,
             folder_children,
             settings_get,
             settings_set_notifications,

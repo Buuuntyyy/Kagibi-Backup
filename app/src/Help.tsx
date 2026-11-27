@@ -128,6 +128,7 @@ const FRENCH: Section[] = [
           "- Copie ponctuelle : copié une fois, à la demande, jamais mis à jour depuis ;",
           "- En partie : seuls certains sous-dossiers sont sauvegardés ;",
           "- Non sauvegardé : rien ne protège ce dossier.",
+          "La « Vue d'ensemble », colonne « Autres disques », liste aussi les autres disques de l'ordinateur (disque interne, disque externe, clé USB, lecteur réseau), avec la même indication. Un disque qui reçoit déjà tes sauvegardes est signalé (« Reçoit … », « Destination ») et n'est pas proposé à la sauvegarde. Dans « Mes dossiers », chaque disque se déplie pour ne choisir qu'une partie de ses dossiers.",
         ],
       },
       {

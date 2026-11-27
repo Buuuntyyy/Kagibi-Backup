@@ -89,6 +89,7 @@ export const ENGLISH: Section[] = [
           "- “Copie ponctuelle” (One-off copy): copied once, on demand, never updated since;",
           "- “En partie” (Partly): only some subfolders are backed up;",
           "- “Non sauvegardé” (Not backed up): nothing protects this folder.",
+          "The “Vue d'ensemble” (Overview), in the “Autres disques” (Other drives) column, also lists the computer's other drives (internal drive, external drive, USB stick, network drive), with the same indication. A drive that already receives your backups is flagged (“Reçoit …”, Receives…, “Destination”) and is not offered for backup. In “Mes dossiers” (My folders), each drive expands so you can pick only some of its folders.",
         ],
       },
       {

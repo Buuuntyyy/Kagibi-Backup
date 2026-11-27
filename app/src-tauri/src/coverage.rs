@@ -115,6 +115,41 @@ pub fn entry_for(label: Option<String>, path: &str, personal: bool, plans: &[Pla
     Entry { label, path: path.to_string(), personal, level, full, partial }
 }
 
+/// Un disque de l'ordinateur autre que celui du système, avec ce qui en est sauvegardé.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DriveCover {
+    #[serde(flatten)]
+    pub drive: crate::drives::Drive,
+    pub entry: Entry,
+    /// Sauvegardes dont la destination est sur ce disque.
+    pub destination_of: Vec<String>,
+}
+
+/// Les disques autres que celui du système (`skip` : racines à ne pas proposer, comme le
+/// lecteur virtuel de Google Drive, déjà proposé comme service en ligne). `destinations` :
+/// nom et destination de chaque sauvegarde.
+pub fn drives(
+    drives: Vec<crate::drives::Drive>,
+    skip: &[String],
+    destinations: &[(String, String)],
+    plans: &[PlanInfo],
+) -> Vec<DriveCover> {
+    drives
+        .into_iter()
+        .filter(|d| !d.system && !skip.iter().any(|s| same(s, &d.root)))
+        .map(|drive| DriveCover {
+            entry: entry_for(None, &drive.root, false, plans),
+            destination_of: destinations
+                .iter()
+                .filter(|(_, dir)| path_is_inside(dir, &drive.root))
+                .map(|(name, _)| name.clone())
+                .collect(),
+            drive,
+        })
+        .collect()
+}
+
 /// Dossiers personnels d'abord (dans l'ordre donné), puis les autres dossiers déjà
 /// sauvegardés qui ne sont dans aucun dossier personnel (« D:\Photos »).
 pub fn evaluate(personal: &[(String, String)], plans: &[PlanInfo]) -> Vec<Entry> {
@@ -144,6 +179,39 @@ pub fn evaluate(personal: &[(String, String)], plans: &[PlanInfo]) -> Vec<Entry>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn other_drives_show_what_is_backed_up_and_what_they_receive() {
+        let drive = |root: &str, system: bool| crate::drives::Drive {
+            root: root.into(),
+            label: String::new(),
+            kind: "fixed",
+            system,
+            free: None,
+            total: None,
+        };
+        let plan = PlanInfo {
+            id: "p".into(),
+            name: "Photos".into(),
+            kind: JobKind::Protected,
+            automatic: true,
+            healthy: true,
+            last_success: Some(1),
+            sources: vec!["D:\\Photos".into()],
+        };
+        let list = drives(
+            vec![drive("C:\\", true), drive("D:\\", false), drive("E:\\", false), drive("G:\\", false)],
+            &["G:\\".into()],
+            &[("Photos".into(), "E:\\Sauvegardes\\Photos".into())],
+            &[plan],
+        );
+        let roots: Vec<&str> = list.iter().map(|d| d.drive.root.as_str()).collect();
+        assert_eq!(roots, ["D:\\", "E:\\"], "ni le disque du système ni un lecteur virtuel");
+        assert_eq!(list[0].entry.level, Level::Partial);
+        assert!(list[0].destination_of.is_empty());
+        assert_eq!(list[1].entry.level, Level::None);
+        assert_eq!(list[1].destination_of, ["Photos"]);
+    }
 
     fn plan(id: &str, kind: JobKind, automatic: bool, healthy: bool, ok: bool, sources: &[&str]) -> PlanInfo {
         PlanInfo {

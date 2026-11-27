@@ -6,6 +6,7 @@ import {
   CloudFolder,
   CoverageEntry,
   Drive,
+  DriveCover,
   Job,
   JobKind,
   Progress,
@@ -14,6 +15,7 @@ import {
   ago,
   baseName,
   capitalize,
+  driveTitle,
   formatSize,
   isAutomatic,
   isCovered,
@@ -24,7 +26,6 @@ import {
   problemText,
   sentence,
   upcoming,
-  versionDate,
   versionDays,
 } from "./lib";
 import { useSizes } from "./Computer";
@@ -39,6 +40,8 @@ export interface OverviewProps {
   /** Compteurs des plans en cours, par identifiant. */
   progress: Record<string, Progress>;
   coverage: CoverageEntry[] | null;
+  /** Les autres disques de l'ordinateur (hors celui du système). */
+  disks: DriveCover[] | null;
   snapshots: Record<string, SnapState>;
   drives: Drive[] | null;
   clouds: CloudFolder[] | null;
@@ -47,7 +50,6 @@ export interface OverviewProps {
   onCreate: (k: JobKind | null) => void;
   onAdd: (paths: string[]) => void;
   onOpenJob: (id: string) => void;
-  onRecover: (jobId: string, snapshotId: string) => void;
   /** L'écran « Récupérer », sans sauvegarde choisie. */
   onRecoverAny: () => void;
   /** Exporter une sauvegarde entière ailleurs. */
@@ -308,51 +310,74 @@ function Folders({ jobs, coverage, onAdd, onFolders }: OverviewProps) {
   );
 }
 
-function Side({ jobs, snapshots, drives, clouds, onRecover }: OverviewProps) {
-  // Les disques physiques qui reçoivent une sauvegarde, chacun une fois.
-  const disks = new Map(
+/** Ce que l'état d'un disque dit en quelques mots, et s'il est à proposer. */
+function diskState(d: DriveCover, jobs: Job[]): { text: string; tone: string; offer: boolean } {
+  // Un disque qui reçoit des sauvegardes n'est pas à sauvegarder lui-même.
+  if (d.destinationOf.length > 0 && !isCovered(d.entry)) {
+    const text = d.destinationOf.length === 1 ? `Reçoit « ${d.destinationOf[0]} »` : `Reçoit ${d.destinationOf.length} sauvegardes`;
+    return { text, tone: "muted", offer: false };
+  }
+  if (d.entry.level === "protected") {
+    const job = jobs.find((j) => j.id === d.entry.full[0]?.planId);
+    return { text: job?.schedule.kind === "weekly" ? "Sauvegardé chaque semaine" : "Sauvegardé chaque jour", tone: "muted", offer: false };
+  }
+  if (isCovered(d.entry)) return { text: LEVEL_LABEL[d.entry.level], tone: d.entry.level === "late" ? "text-bad" : "muted", offer: false };
+  return { text: LEVEL_LABEL[d.entry.level], tone: d.entry.level === "partial" ? "muted" : "text-warn", offer: true };
+}
+
+function Side({ jobs, disks, drives, clouds, onAdd }: OverviewProps) {
+  const list = disks ?? [];
+  // Place libre des autres destinations physiques (le disque de l'ordinateur, par exemple) :
+  // celles de la liste des disques y sont déjà.
+  const listed = (key: string) => list.some((d) => d.root.toLowerCase().startsWith(key));
+  const places = new Map(
     jobs
       .map((j) => placeOf(j.repoDir, drives, clouds))
-      .filter((p) => p.physical)
+      .filter((p) => p.physical && !listed(p.key))
       .map((p) => [p.key, p] as const),
   );
-  // La sauvegarde sécurisée dont la dernière version est la plus récente.
-  const latest = jobs
-    .flatMap((job) => {
-      const s = snapshots[job.id];
-      return job.kind === "protected" && s?.status === "ok" && s.list.length > 0 ? [{ job, list: s.list }] : [];
-    })
-    .sort((a, b) => Date.parse(b.list[0].startTime) - Date.parse(a.list[0].startTime))[0];
-  if (disks.size === 0 && !latest) return null;
+  if (list.length === 0 && places.size === 0) return null;
   return (
     <div className="side-column">
-      {[...disks.values()].slice(0, 3).map((p) => (
-        <Section key={p.key} title={`Place libre : ${p.title}`}>
-          <Space place={p} />
-        </Section>
-      ))}
-      {latest && (
-        <Section
-          title={`${keepsHistory(latest.job.retention) ? "Dernières versions" : "Dernière version"} de ${jobTitle(latest.job)}`}
-        >
+      {list.length > 0 && (
+        <Section title="Autres disques">
           <ul className="rows">
-            {latest.list.slice(0, keepsHistory(latest.job.retention) ? 3 : 1).map((s) => {
-              const d = versionDate(s.startTime);
+            {list.map((d) => {
+              const name = driveTitle(d);
+              const state = diskState(d, jobs);
+              const used = d.total && d.free != null ? Math.round((1 - d.free / d.total) * 100) : null;
               return (
-                <li key={s.id}>
-                  <button className="version-link" onClick={() => onRecover(latest.job.id, s.id)}>
-                    <span>
-                      {d.day}, {d.time}
-                      {latest.job.sources.length > 1 && <span className="muted"> · {baseName(s.source.path)}</span>}
+                <li key={d.root} className="disk-row">
+                  <div className="disk-head">
+                    <strong title={d.root}>{name}</strong>
+                    {state.offer && (
+                      <button className="link strong" onClick={() => onAdd([d.root])} aria-label={`Ajouter ${name}`}>
+                        Ajouter
+                      </button>
+                    )}
+                  </div>
+                  <span className={state.tone}>{state.text}</span>
+                  {used !== null && (
+                    <div className="meter" role="img" aria-label={`${used} % utilisés`}>
+                      <span style={{ width: `${used}%` }} />
+                    </div>
+                  )}
+                  {d.free != null && (
+                    <span className="muted small">
+                      {formatSize(d.free)} libres{d.total ? ` sur ${formatSize(d.total)}` : ""}
                     </span>
-                    <strong>Récupérer</strong>
-                  </button>
+                  )}
                 </li>
               );
             })}
           </ul>
         </Section>
       )}
+      {[...places.values()].slice(0, 2).map((p) => (
+        <Section key={p.key} title={`Place libre : ${p.title}`}>
+          <Space place={p} />
+        </Section>
+      ))}
     </div>
   );
 }

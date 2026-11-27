@@ -19,6 +19,7 @@ import {
   CloudFolder,
   CoverageEntry,
   Drive,
+  DriveCover,
   Job,
   JobKind,
   Notice,
@@ -141,6 +142,7 @@ function App() {
   const [running, setRunning] = useState<string[]>([]);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [coverage, setCoverage] = useState<CoverageEntry[] | null>(null);
+  const [disks, setDisks] = useState<DriveCover[] | null>(null);
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
   const [updateHidden, setUpdateHidden] = useState(false);
   const [installing, setInstalling] = useState<InstallState>(null);
@@ -206,6 +208,9 @@ function App() {
     invoke<CoverageEntry[]>("coverage_list")
       .then(setCoverage)
       .catch(() => setCoverage([]));
+    invoke<DriveCover[]>("drives_coverage")
+      .then((l) => setDisks(l ?? []))
+      .catch(() => setDisks([]));
   }, []);
 
   // Avec un type (boutons Sauvegarder / Copier d'une ligne) : assistant raccourci, qui
@@ -380,6 +385,7 @@ function App() {
             running={busy}
             progress={progress}
             coverage={coverage}
+            disks={disks}
             snapshots={snapshots}
             drives={drives}
             clouds={clouds}
@@ -388,7 +394,6 @@ function App() {
             onCreate={(kind) => setWizard({ kind })}
             onAdd={(paths) => addFolders(paths)}
             onOpenJob={openJob}
-            onRecover={recover}
             onRecoverAny={() => recover(null)}
             onCarry={() => setCarry({ jobId: null })}
             onFolders={() => setView("folders")}
@@ -423,7 +428,7 @@ function App() {
                 <h1>Mes dossiers</h1>
               </div>
             </header>
-            <Computer coverage={coverage} onAdd={addFolders} />
+            <Computer coverage={coverage} disks={disks} onAdd={addFolders} />
           </>
         )}
 

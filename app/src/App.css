@@ -1373,6 +1373,33 @@ button.back {
   margin-top: 12px;
 }
 
+/* Un disque dans la colonne de droite : nom et action, état, place occupée. */
+.rows > .disk-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 0;
+}
+
+.disk-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.disk-head strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.disk-row .meter {
+  margin-top: 4px;
+}
+
 .drives-group {
   margin: 8px 0 0;
   font-size: 12px;

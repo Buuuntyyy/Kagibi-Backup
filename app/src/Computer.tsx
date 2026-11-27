@@ -6,16 +6,18 @@ import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   CoverageEntry,
+  DriveCover,
   JobKind,
   LEVEL_LABEL,
   LEVEL_TONE,
   OPTIONAL_FOLDERS,
   ago,
   baseName,
+  driveTitle,
   formatSize,
   isCovered,
 } from "./lib";
-import { IconChevron, IconCopy, IconFolder, IconLock } from "./icons";
+import { IconChevron, IconCopy, IconDrive, IconFolder, IconLock } from "./icons";
 
 interface ChildFolder {
   name: string;
@@ -98,6 +100,8 @@ function Row({
   depth,
   expandable,
   onAdd,
+  drive = false,
+  receives = [],
 }: {
   entry: CoverageEntry;
   name: string;
@@ -105,12 +109,18 @@ function Row({
   depth: number;
   expandable: boolean;
   onAdd: AddFn;
+  /** Ligne d'un disque entier : icône de disque, taille occupée. */
+  drive?: boolean;
+  /** Sauvegardes enregistrées sur ce disque : il n'est pas proposé à la sauvegarde. */
+  receives?: string[];
 }) {
   const [open, setOpen] = useState(false);
   const optional = depth === 0 && entry.personal && OPTIONAL_FOLDERS.includes(entry.label ?? "");
   const tone = entry.level === "none" && optional ? "neutral" : LEVEL_TONE[entry.level];
   const by = entry.full.length > 0 ? entry.full.map(coverText).join(" · ") : null;
+  const destination = receives.length > 0 && !isCovered(entry);
   const subtitle =
+    (destination ? `Reçoit ${receives.map((r) => `« ${r} »`).join(", ")}` : null) ??
     by ??
     (entry.level === "partial"
       ? `${entry.partial.length} sous-dossier${entry.partial.length > 1 ? "s" : ""} sauvegardé${entry.partial.length > 1 ? "s" : ""}, pas le reste`
@@ -132,7 +142,7 @@ function Row({
         >
           {expandable ? <IconChevron size={16} /> : <span className="cov-spacer" />}
         </button>
-        <span className="cov-icon"><IconFolder size={20} /></span>
+        <span className="cov-icon">{drive ? <IconDrive size={20} /> : <IconFolder size={20} />}</span>
         <div className="cov-text">
           <strong title={entry.path}>{name}</strong>
           {subtitle && <span className="muted small" title={entry.path}>{subtitle}</span>}
@@ -140,8 +150,8 @@ function Row({
         <span className="cov-size muted small">
           {size !== undefined ? formatSize(size) : <span className="spinner" />}
         </span>
-        <span className={`pill ${tone}`}>{LEVEL_LABEL[entry.level]}</span>
-        <Actions entry={entry} onAdd={onAdd} />
+        <span className={`pill ${destination ? "neutral" : tone}`}>{destination ? "Destination" : LEVEL_LABEL[entry.level]}</span>
+        {destination ? <span className="cov-action" /> : <Actions entry={entry} onAdd={onAdd} />}
       </div>
       {open && <Children parent={entry} depth={depth + 1} onAdd={onAdd} />}
     </li>
@@ -212,9 +222,11 @@ function Children({ parent, depth, onAdd }: { parent: CoverageEntry; depth: numb
 
 export default function Computer({
   coverage,
+  disks,
   onAdd,
 }: {
   coverage: CoverageEntry[] | null;
+  disks: DriveCover[] | null;
   onAdd: AddFn;
 }) {
   const entries = coverage ?? [];
@@ -267,9 +279,31 @@ export default function Computer({
         </section>
       )}
 
+      {disks && disks.length > 0 && (
+        <section className="panel">
+          <h3>Autres disques</h3>
+          <ul className="cov-list">
+            {disks.map((d) => (
+              <Row
+                key={d.root}
+                entry={d.entry}
+                name={driveTitle(d)}
+                size={d.total != null && d.free != null ? d.total - d.free : undefined}
+                depth={0}
+                expandable
+                onAdd={onAdd}
+                drive
+                receives={d.destinationOf}
+              />
+            ))}
+          </ul>
+        </section>
+      )}
+
       <p className="hint">
-        Seuls tes dossiers personnels et ceux déjà choisis dans une sauvegarde sont listés au départ. Un
-        autre dossier (par exemple <code>C:\Projets</code>) se sauvegarde avec « Nouvelle sauvegarde ».
+        Tes dossiers personnels, les autres disques et les dossiers déjà choisis dans une sauvegarde sont
+        listés au départ. Un dossier du disque de l'ordinateur hors de tes dossiers personnels (par exemple{" "}
+        <code>C:\Projets</code>) se sauvegarde avec « Créer une sauvegarde ».
       </p>
     </>
   );

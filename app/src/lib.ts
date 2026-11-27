@@ -105,6 +105,13 @@ export interface CloudFolder {
   total?: number | null;
 }
 
+/** Un disque de l'ordinateur autre que celui du système, et ce qui en est sauvegardé. */
+export interface DriveCover extends Drive {
+  entry: CoverageEntry;
+  /** Sauvegardes dont la destination est sur ce disque. */
+  destinationOf: string[];
+}
+
 /** Niveau de protection d'un dossier, du meilleur au pire. */
 export type CoverLevel = "protected" | "copied" | "pending" | "late" | "oneOff" | "partial" | "none";
 
