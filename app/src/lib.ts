@@ -175,14 +175,16 @@ export function isAutomatic(s: Schedule): boolean {
   return s.kind !== "manual";
 }
 
-export function describeSchedule(s: Schedule): string {
+/** La fréquence en clair. Un plan à la demande : « Sauvegarde non programmée » ou
+ *  « Copie non programmée » selon son type. */
+export function describeSchedule(s: Schedule, kind?: JobKind): string {
   switch (s.kind) {
     case "daily":
       return `Tous les jours à ${s.time}`;
     case "weekly":
       return `Chaque ${DAYS[s.day]} à ${s.time}`;
     case "manual":
-      return "Quand tu la lances";
+      return kind === "simple" ? "Copie non programmée" : kind === "protected" ? "Sauvegarde non programmée" : "Non programmée";
   }
 }
 

@@ -15,6 +15,7 @@ import {
   ago,
   baseName,
   capitalize,
+  describeSchedule,
   driveTitle,
   formatSize,
   isAutomatic,
@@ -231,7 +232,7 @@ function Backups({ jobs, running, progress, snapshots, drives, clouds, onRun, on
               </button>
               <div className="cell">
                 <span className="cell-label">{simple ? "Prochaine copie" : "Prochaine sauvegarde"}</span>
-                <span>{next ? upcoming(next) : "quand tu la lances"}</span>
+                <span>{next ? upcoming(next) : describeSchedule(job.schedule, job.kind)}</span>
               </div>
               <div className="cell wide">
                 <Recent job={job} state={snapshots[job.id]} />

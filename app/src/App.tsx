@@ -463,7 +463,9 @@ function App() {
             if (now) runNow(job);
             else {
               const state = edited ? "est modifiée" : "est prête";
-              setNotice({ kind: "ok", text: `${capitalize(jobTitle(job))} ${state} : ${describeSchedule(job.schedule).toLowerCase()}.` });
+              // Un plan à la demande n'a pas de fréquence à rappeler.
+              const when = job.schedule.kind === "manual" ? "" : ` : ${describeSchedule(job.schedule).toLowerCase()}`;
+              setNotice({ kind: "ok", text: `${capitalize(jobTitle(job))} ${state}${when}.` });
             }
           }}
         />

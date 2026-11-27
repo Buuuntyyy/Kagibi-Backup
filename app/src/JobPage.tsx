@@ -276,7 +276,7 @@ export default function JobPage({
     ["Nom", job.name, null, 4],
     ["Contenu", job.sources.map(baseName).join(", "), null, 1],
     ["Destination", place.title, place.inside || null, 2],
-    ["Fréquence", describeSchedule(job.schedule), null, 3],
+    ["Fréquence", describeSchedule(job.schedule, job.kind), null, 3],
     simple
       ? [
           "Anciennes versions",

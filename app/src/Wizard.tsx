@@ -754,7 +754,7 @@ export default function Wizard({
                 </dd>
                 <dt>Fréquence</dt>
                 <dd>
-                  {when === "once" ? (edit ? "Quand tu la lances" : "Une seule fois") : describeSchedule(schedule)}
+                  {when === "once" ? (edit ? describeSchedule(schedule, kind ?? undefined) : "Une seule fois") : describeSchedule(schedule)}
                   {edit && <> {editLink(3)}</>}
                   {skipFrequency && (
                     <>
