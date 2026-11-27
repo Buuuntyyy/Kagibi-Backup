@@ -60,16 +60,29 @@ function isInside(child: string, parent: string): boolean {
   return norm(child).startsWith(norm(parent) + "/");
 }
 
+/** Le nom d'un dossier choisi : celui d'un dossier personnel (« Images »), d'un disque
+ *  entier (« Données », sinon « Disque D »), ou son dernier élément. */
+function sourceLabel(s: string, suggested: { label: string; path: string }[], drives: Drive[] | null): string {
+  const personal = suggested.find((x) => x.path === s)?.label;
+  if (personal) return personal;
+  const letter = /^([A-Za-z]):[\\/]?$/.exec(s)?.[1]?.toUpperCase();
+  if (letter) {
+    const d = drives?.find((x) => x.root.toUpperCase().startsWith(`${letter}:`));
+    return d?.label || `Disque ${letter}`;
+  }
+  return baseName(s);
+}
+
 /** Nom proposé d'après les dossiers, en français pour les dossiers personnels
  *  (« Pictures » s'appelle « Images » dans l'Explorateur). */
-function defaultName(sources: string[], suggested: { label: string; path: string }[]): string {
+function defaultName(sources: string[], suggested: { label: string; path: string }[], drives: Drive[] | null): string {
   // Un sous-dossier d'un dossier personnel (« 2025 » dans le Bureau) garde son parent dans
   // le nom : « Bureau - 2025 » est reconnaissable, « 2025 » non.
   if (sources.length === 1) {
     const inside = suggested.find((x) => x.path !== sources[0] && isInside(sources[0], x.path));
     if (inside) return `${inside.label} - ${baseName(sources[0])}`;
   }
-  const names = sources.map((s) => suggested.find((x) => x.path === s)?.label ?? baseName(s));
+  const names = sources.map((s) => sourceLabel(s, suggested, drives));
   if (names.length === 0) return "";
   if (names.length === 1) return names[0];
   if (names.length === 2) return `${names[0]} et ${names[1]}`;
@@ -81,10 +94,10 @@ function samePath(a: string, b: string): boolean {
   return norm(a) === norm(b);
 }
 
-function DriveIcon({ d }: { d: Drive }) {
-  if (d.kind === "network") return <IconNetwork size={22} />;
-  if (d.kind === "removable") return <IconUsb size={22} />;
-  return <IconDrive size={22} />;
+function DriveIcon({ d, size = 22 }: { d: Drive; size?: number }) {
+  if (d.kind === "network") return <IconNetwork size={size} />;
+  if (d.kind === "removable") return <IconUsb size={size} />;
+  return <IconDrive size={size} />;
 }
 
 /** Robustesse indicative : 0 trop court, 1 correct, 2 bon, 3 très bon. */
@@ -190,8 +203,9 @@ export default function Wizard({
       .catch(() => setClouds([]));
   };
   useEffect(() => {
-    // Le résumé aussi : il signale une destination synchronisée en ligne.
-    if (step >= 2 && drives === null) loadDrives();
+    // Dès le choix des dossiers (les autres disques y sont proposés), et pour le résumé, qui
+    // signale une destination synchronisée en ligne.
+    if (step >= 1 && drives === null) loadDrives();
   }, [step]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Un lecteur virtuel de Google Drive est proposé comme service en ligne, pas comme disque.
@@ -220,7 +234,7 @@ export default function Wizard({
   const goNext = () => setStep(edit || (step === 2 && skipFrequency) ? 4 : step + 1);
   const goBack = () => setStep(step === 4 && skipFrequency ? 2 : step - 1);
 
-  const finalName = (nameTouched ? name : defaultName(sources, suggested)).trim();
+  const finalName = (nameTouched ? name : defaultName(sources, suggested, drives)).trim();
   const repoDir = useMemo(() => {
     if (!dest) return "";
     if (dest.type === "current") return edit?.repoDir ?? "";
@@ -310,7 +324,12 @@ export default function Wizard({
     }
   }
 
-  const otherSources = sources.filter((s) => !suggested.some((x) => x.path === s));
+  // Les autres disques de l'ordinateur, à sauvegarder entiers (pas celui du système, qui
+  // porte Windows et les programmes : on en prend les dossiers personnels).
+  const otherDrives = (plainDrives ?? []).filter((d) => !d.system);
+  const otherSources = sources.filter(
+    (s) => !suggested.some((x) => x.path === s) && !otherDrives.some((d) => samePath(d.root, s)),
+  );
   const last = step === STEPS.length - 1;
   const createLabel = edit
     ? "Enregistrer"
@@ -380,6 +399,7 @@ export default function Wizard({
           {step === 1 && (
             <>
               <p className="lead">Quels dossiers {isSimple ? "copier" : "sauvegarder"} ?</p>
+              {otherDrives.length > 0 && <p className="chips-group">Dossiers personnels</p>}
               <div className="chips">
                 {suggested.map((s) => {
                   const on = sources.includes(s.path);
@@ -390,6 +410,30 @@ export default function Wizard({
                     </button>
                   );
                 })}
+              </div>
+              {otherDrives.length > 0 && (
+                <>
+                  <p className="chips-group">Autres disques de l'ordinateur</p>
+                  <div className="chips">
+                    {otherDrives.map((d) => {
+                      const on = sources.some((s) => samePath(s, d.root));
+                      return (
+                        <button
+                          key={d.root}
+                          className={`chip ${on ? "on" : ""}`}
+                          onClick={() => toggleSource(sources.find((s) => samePath(s, d.root)) ?? d.root)}
+                          title={`Tout le disque ${d.root}`}
+                          aria-pressed={on}
+                        >
+                          {on ? <IconCheck size={16} /> : <DriveIcon d={d} size={16} />}
+                          {driveTitle(d)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+              <div className="chips chips-more">
                 <button
                   className="chip add"
                   onClick={async () => {
@@ -451,14 +495,23 @@ export default function Wizard({
                 {plainDrives?.map((d) => {
                   const on = dest?.type === "drive" && dest.root === d.root;
                   const used = d.total && d.free != null ? 1 - d.free / d.total : null;
+                  // Un disque sauvegardé entier ne peut pas recevoir sa propre sauvegarde.
+                  const isSource = sources.some((s) => samePath(s, d.root));
                   return (
-                    <button key={d.root} className={`drive ${on ? "selected" : ""}`} onClick={() => setDest({ type: "drive", root: d.root })}>
+                    <button
+                      key={d.root}
+                      className={`drive ${on ? "selected" : ""}`}
+                      disabled={isSource}
+                      title={isSource ? "Ce disque est celui que tu sauvegardes" : undefined}
+                      onClick={() => setDest({ type: "drive", root: d.root })}
+                    >
                       <span className="drive-icon"><DriveIcon d={d} /></span>
                       <span className="drive-main">
                         <strong>
                           {driveTitle(d)}
                           {d.system && <span className="pill warn">Cet ordinateur</span>}
                           {!d.system && d.kind === "removable" && <span className="pill ok">Externe</span>}
+                          {isSource && <span className="pill neutral">Sauvegardé</span>}
                         </strong>
                         {d.free != null && (
                           <>
@@ -625,7 +678,7 @@ export default function Wizard({
               <label className="field-label" htmlFor="plan-name">Nom</label>
               <input
                 id="plan-name"
-                value={nameTouched ? name : defaultName(sources, suggested)}
+                value={nameTouched ? name : defaultName(sources, suggested, drives)}
                 onChange={(e) => {
                   setNameTouched(true);
                   setName(e.currentTarget.value);
@@ -690,7 +743,7 @@ export default function Wizard({
                 <dd>{kind && KIND_LABEL[kind]}</dd>
                 <dt>Contenu</dt>
                 <dd title={sources.join("\n")}>
-                  {sources.map((s) => suggested.find((x) => x.path === s)?.label ?? baseName(s)).join(", ")}
+                  {sources.map((s) => sourceLabel(s, suggested, drives)).join(", ")}
                   {size ? ` · ${formatSize(size.bytes)}` : ""}
                   {edit && <> {editLink(1)}</>}
                 </dd>

@@ -54,6 +54,7 @@ export const ENGLISH: Section[] = [
         q: "How do I create my first backup?",
         a: [
           "Click “Créer une sauvegarde” (Create a backup) at the top of the “Vue d'ensemble” (Overview), or “Nouvelle sauvegarde” (New backup) in the left bar, then follow the steps: the type, the folders, the destination, how often and, for a secure backup, the password.",
+          "At the folders step, your personal folders are offered in one click, then the computer's other drives (internal drive, external drive, USB stick, network drive) to back them up whole. “Autre dossier…” (Other folder…) lets you pick any folder, on any drive. A chosen drive cannot receive its own backup: it is greyed out at the destination step.",
           "If the chosen folder already holds a backup protected by another password, nothing is created: type that backup's password again, or choose another folder.",
           "You can also start from the “Vue d'ensemble” (Overview): click “Ajouter” (Add) next to a folder, or “Voir les sous-dossiers” (Show subfolders) to protect only part of it with “Sauvegarder” (Back up) or “Copier” (Copy).",
         ],

@@ -93,6 +93,7 @@ const FRENCH: Section[] = [
         q: "Comment créer ma première sauvegarde ?",
         a: [
           "Clique sur « Créer une sauvegarde » en haut de la « Vue d'ensemble » (ou sur « Nouvelle sauvegarde » dans la barre de gauche), puis laisse-toi guider : le type, les dossiers, la destination, la fréquence et, pour une sauvegarde sécurisée, le mot de passe.",
+          "À l'étape des dossiers, tes dossiers personnels sont proposés en un clic, puis les autres disques de l'ordinateur (disque interne, disque externe, clé USB, lecteur réseau) pour les sauvegarder entiers. « Autre dossier… » permet de choisir n'importe quel dossier, sur n'importe quel disque. Un disque choisi ne peut pas recevoir sa propre sauvegarde : il est grisé à l'étape de la destination.",
           "Si le dossier choisi contient déjà une sauvegarde protégée par un autre mot de passe, rien n'est créé : retape le mot de passe de cette sauvegarde, ou choisis un autre dossier.",
           "Tu peux aussi partir de la « Vue d'ensemble » : clique sur « Ajouter » à côté d'un dossier, ou sur « Voir les sous-dossiers » pour n'en protéger qu'une partie avec « Sauvegarder » ou « Copier ».",
         ],

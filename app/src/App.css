@@ -1330,6 +1330,21 @@ button.back {
   gap: 8px;
 }
 
+/* Intertitre au-dessus d'un groupe de choix : dossiers personnels, autres disques. */
+.chips-group {
+  margin: 14px 0 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.chips-group:first-of-type {
+  margin-top: 0;
+}
+
+.chips-more {
+  margin-top: 12px;
+}
+
 .chip.on,
 .chip.on:hover:not(:disabled) {
   border-color: var(--ink);
