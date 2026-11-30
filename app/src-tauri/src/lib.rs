@@ -15,6 +15,7 @@ pub mod runner;
 pub mod scheduler;
 pub mod secrets;
 pub mod store;
+pub mod title_bar;
 pub mod updates;
 pub mod window_icon;
 
@@ -871,6 +872,8 @@ pub fn run() {
             use tauri::Manager;
             for window in app.webview_windows().values() {
                 window_icon::apply(&window.as_ref().window());
+                let theme = window.theme().unwrap_or(tauri::Theme::Light);
+                title_bar::apply(&window.as_ref().window(), theme);
                 // Pour ne jamais la confondre avec la version installée, ouverte à côté.
                 #[cfg(debug_assertions)]
                 let _ = window.set_title("Kagibi Backup (développement)");
@@ -878,8 +881,11 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            if let tauri::WindowEvent::ScaleFactorChanged { .. } = event {
-                window_icon::apply(window);
+            match event {
+                tauri::WindowEvent::ScaleFactorChanged { .. } => window_icon::apply(window),
+                // Thème de Windows changé : l'interface suit, la barre de titre aussi.
+                tauri::WindowEvent::ThemeChanged(theme) => title_bar::apply(window, *theme),
+                _ => {}
             }
         })
         .invoke_handler(tauri::generate_handler![

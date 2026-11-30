@@ -41,6 +41,7 @@ rustls = { version = "0.23", default-features = false, features = ["ring"] }
 # fenêtre à la bonne taille.
 # Déjà présent via Tauri : aucun ajout.
 windows-sys = { version = "0.61", features = [
+  "Win32_Graphics_Dwm",
   "Win32_Storage_FileSystem",
   "Win32_System_LibraryLoader",
   "Win32_System_Registry",
