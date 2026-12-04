@@ -636,6 +636,11 @@ fn sync_dir(ctx: &mut Ctx, src: &Path, dst: &Path, rel: &Path) -> Result<(), Str
             continue;
         }
         let (child_src, child_dst, child_rel) = (entry.path(), dst.join(&name), rel.join(&name));
+        // Disque entier : les dossiers système de Windows (présents, donc jamais mis à la
+        // corbeille s'une copie les contenait déjà).
+        if exclusions::is_drive_root(src) && exclusions::is_drive_system_entry(&name, file_type.is_dir()) {
+            continue;
+        }
         if file_type.is_dir() && exclusions::is_excluded_name(&name) {
             // Déjà compté comme présent : une copie faite avant cette règle reste en place,
             // on ne supprime rien à cause d'un changement de règle.
@@ -804,7 +809,11 @@ fn scan_filtered(path: &Path, skip_excluded: bool) -> Scan {
         }
         for entry in entries {
             let Ok(ft) = entry.file_type() else { continue };
-            if ft.is_symlink() {
+            if ft.is_symlink()
+                || (skip_excluded
+                    && exclusions::is_drive_root(&dir)
+                    && exclusions::is_drive_system_entry(&entry.file_name(), ft.is_dir()))
+            {
                 continue;
             }
             if ft.is_dir() {

@@ -91,6 +91,9 @@ fn dependencies_and_caches_are_left_out() {
     file("projet/target/debug/app.exe", "compilé");
     file("Photos/build/plan.txt", "nom générique : gardé");
     file("profil/.gradle/gradle.properties", "réglage personnel : gardé");
+    file("System Volume Information/index", "système, à la racine");
+    file("pagefile.sys", "fichier d'échange");
+    file("Photos/System Volume Information/garder.txt", "plus profond : gardé");
     let pw = "mot-de-passe-de-test";
 
     let kopia = Kopia::new(&binary, root.join("k.config"));
@@ -119,6 +122,10 @@ fn dependencies_and_caches_are_left_out() {
     assert!(!out.join("projet/node_modules").exists());
     assert!(!out.join("projet/web/node_modules").exists());
     assert!(!out.join("projet/target/debug").exists(), "cache marqué : contenu laissé de côté");
+    // Éléments système de Windows : seulement à la racine du dossier sauvegardé.
+    assert!(!out.join("System Volume Information").exists());
+    assert!(!out.join("pagefile.sys").exists());
+    assert!(out.join("Photos/System Volume Information/garder.txt").is_file());
 
     let _ = fs::remove_dir_all(&root);
 }

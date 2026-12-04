@@ -77,10 +77,47 @@ pub fn lists_cache_tag<N: AsRef<OsStr>>(dir: &Path, names: impl IntoIterator<Ite
     names.into_iter().any(|n| n.as_ref() == CACHEDIR_TAG) && is_cache_dir(dir)
 }
 
+/// Ce que Windows crée à la racine de chaque disque : illisible sans droits
+/// d'administrateur ou ouvert en permanence, jamais utile à restaurer. Écarté seulement à
+/// la racine d'un disque sauvegardé entier.
+const DRIVE_SYSTEM_DIRS: &[&str] = &["System Volume Information", "$RECYCLE.BIN", "$Recycle.Bin"];
+const DRIVE_SYSTEM_FILES: &[&str] = &["pagefile.sys", "swapfile.sys", "hiberfil.sys", "DumpStack.log.tmp"];
+
+/// Vrai pour la racine d'un disque Windows : « D:\ » ou « D: ».
+pub fn is_drive_root(path: &Path) -> bool {
+    let text = path.to_string_lossy();
+    let text = text.trim_end_matches(['\\', '/']);
+    let mut chars = text.chars();
+    matches!((chars.next(), chars.next(), chars.next()), (Some(l), Some(':'), None) if l.is_ascii_alphabetic())
+}
+
+/// Élément système à la racine d'un disque (voir [`DRIVE_SYSTEM_DIRS`]).
+pub fn is_drive_system_entry(name: &OsStr, is_dir: bool) -> bool {
+    let list = if is_dir { DRIVE_SYSTEM_DIRS } else { DRIVE_SYSTEM_FILES };
+    name.to_str().is_some_and(|n| list.iter().any(|s| s.eq_ignore_ascii_case(n)))
+}
+
+/// Les mêmes éléments au format de Kopia, ancrés (« / » initial) à la racine de chaque
+/// dossier sauvegardé : un « System Volume Information » plus profond est gardé. Dans le
+/// réglage **global** du dépôt : des règles posées sur un dossier remplaceraient les règles
+/// globales au lieu de s'y ajouter (constaté avec Kopia 0.23.1).
+fn drive_kopia_ignore_rules() -> Vec<String> {
+    DRIVE_SYSTEM_DIRS
+        .iter()
+        .map(|n| format!("/{n}/"))
+        .chain(DRIVE_SYSTEM_FILES.iter().map(|n| format!("/{n}")))
+        .collect()
+}
+
 /// Règles d'exclusion au format de Kopia (celui de `.gitignore`) : `nom/` écarte tout
-/// dossier de ce nom, à n'importe quelle profondeur, et pas un fichier du même nom.
+/// dossier de ce nom, à n'importe quelle profondeur, et pas un fichier du même nom ; les
+/// éléments système de Windows, seulement à la racine.
 pub fn kopia_ignore_rules() -> Vec<String> {
-    EXCLUDED_DIR_NAMES.iter().map(|n| format!("{n}/")).collect()
+    EXCLUDED_DIR_NAMES
+        .iter()
+        .map(|n| format!("{n}/"))
+        .chain(drive_kopia_ignore_rules())
+        .collect()
 }
 
 /// Règles abandonnées, au même format, à retirer des dépôts.
@@ -91,6 +128,20 @@ pub fn obsolete_kopia_ignore_rules() -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn system_folders_are_skipped_only_at_a_drive_root() {
+        for root in ["D:\\", "d:", "E:/"] {
+            assert!(is_drive_root(Path::new(root)), "{root}");
+        }
+        for other in ["D:\\Photos", "\\\\nas\\partage", "C:\\Users", "/tmp", "DD:"] {
+            assert!(!is_drive_root(Path::new(other)), "{other}");
+        }
+        let skip = |n: &str, d: bool| is_drive_system_entry(OsStr::new(n), d);
+        assert!(skip("System Volume Information", true) && skip("$Recycle.bin", true));
+        assert!(skip("pagefile.sys", false) && !skip("pagefile.sys", true));
+        assert!(!skip("Photos", true) && !skip("System Volume Information", false));
+    }
 
     #[test]
     fn only_tool_specific_names_are_excluded() {
@@ -130,11 +181,14 @@ mod tests {
     }
 
     #[test]
-    fn kopia_rules_target_directories_only() {
+    fn kopia_rules_target_tool_directories_anywhere_and_system_items_at_the_root() {
         let rules = kopia_ignore_rules();
-        assert_eq!(rules.len(), EXCLUDED_DIR_NAMES.len());
+        let system = DRIVE_SYSTEM_DIRS.len() + DRIVE_SYSTEM_FILES.len();
+        assert_eq!(rules.len(), EXCLUDED_DIR_NAMES.len() + system);
         assert!(rules.contains(&"node_modules/".to_string()));
-        assert!(rules.iter().all(|r| r.ends_with('/') && !r.contains('*')));
+        assert!(rules.contains(&"/$RECYCLE.BIN/".to_string()) && rules.contains(&"/pagefile.sys".to_string()));
+        // Hors racine : des dossiers seulement ; jamais de joker.
+        assert!(rules.iter().all(|r| (r.ends_with('/') || r.starts_with('/')) && !r.contains('*')));
         // Une règle abandonnée n'est jamais remise.
         assert!(obsolete_kopia_ignore_rules().iter().all(|r| !rules.contains(r)));
     }

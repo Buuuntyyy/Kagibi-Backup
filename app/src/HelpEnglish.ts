@@ -210,6 +210,7 @@ export const ENGLISH: Section[] = [
         a: [
           "Yes, the ones programming tools recreate on their own: node_modules, __pycache__, .venv, .next and a few others, as well as any folder marked as a cache (CACHEDIR.TAG file). They can hold hundreds of thousands of files with nothing worth restoring.",
           "The files of your projects themselves are backed up.",
+          "When backing up a whole drive, the Windows items at its root are also left out: the recycle bin, “System Volume Information” and the paging and hibernation files (pagefile.sys, hiberfil.sys…).",
         ],
       },
       {

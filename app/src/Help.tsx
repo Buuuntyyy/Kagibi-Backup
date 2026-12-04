@@ -249,6 +249,7 @@ const FRENCH: Section[] = [
         a: [
           "Oui, ceux que les logiciels de programmation recréent tout seuls : node_modules, __pycache__, .venv, .next et quelques autres, ainsi que tout dossier marqué comme cache (fichier CACHEDIR.TAG). Ils peuvent contenir des centaines de milliers de fichiers sans valeur à restaurer.",
           "Les fichiers de tes projets, eux, sont bien sauvegardés.",
+          "En sauvegardant un disque entier, les éléments de Windows à sa racine sont aussi laissés de côté : la corbeille, « System Volume Information » et les fichiers d'échange et de veille (pagefile.sys, hiberfil.sys…).",
         ],
       },
       {

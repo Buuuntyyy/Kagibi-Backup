@@ -392,6 +392,11 @@ impl Plan<'_> {
             let name = entry.file_name();
             let (child_src, child_rel) = (entry.path(), rel.join(&name));
             let listed = self.items.len();
+            let system = exclusions::is_drive_root(src)
+                && entry.file_type().is_ok_and(|t| exclusions::is_drive_system_entry(&name, t.is_dir()));
+            if system {
+                continue;
+            }
             match entry.file_type() {
                 Err(e) => {
                     self.report.error(format!("{} : {e}", child_src.display()));
