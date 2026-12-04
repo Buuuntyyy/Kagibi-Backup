@@ -201,6 +201,29 @@ fn mac_load_agent(id: &str, plist: &str) -> Result<(), String> {
     run_cmd("launchctl", &["bootstrap", &domain, &path.to_string_lossy()]).map(|_| ())
 }
 
+/// Programme que les tâches planifiées doivent lancer : celui qui tourne. En développement,
+/// la version installée quand il y en a une : une tâche ne doit pas pointer vers
+/// `target\\debug`, qu'un nettoyage ou une compilation en cours rendrait inutilisable.
+pub fn task_exe() -> Result<PathBuf, String> {
+    let current = std::env::current_exe()
+        .map_err(|e| format!("Chemin de l'application introuvable : {e}"))?;
+    Ok(choose_task_exe(current, installed_exe(), cfg!(debug_assertions)))
+}
+
+fn choose_task_exe(current: PathBuf, installed: Option<PathBuf>, development: bool) -> PathBuf {
+    match installed {
+        Some(installed) if development => installed,
+        _ => current,
+    }
+}
+
+/// La version installée sous Windows (installeur par machine, voir `tauri.conf.json`).
+fn installed_exe() -> Option<PathBuf> {
+    let programs = std::env::var_os("ProgramFiles")?;
+    Some(PathBuf::from(programs).join("Kagibi Backup").join("Kagibi Backup.exe"))
+        .filter(|p| p.is_file())
+}
+
 /// Installe (ou remplace) la planification du plan.
 pub fn install(exe: &Path, job: &Job) -> Result<(), String> {
     let exe_str = exe.to_string_lossy();
@@ -426,6 +449,15 @@ pub fn uninstall(job_id: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn development_never_points_tasks_at_itself_when_installed() {
+        let (dev, installed) = (PathBuf::from("target/debug/app.exe"), PathBuf::from("installed.exe"));
+        let pick = |i: Option<&PathBuf>, d: bool| choose_task_exe(dev.clone(), i.cloned(), d);
+        assert_eq!(pick(Some(&installed), true), installed);
+        assert_eq!(pick(None, true), dev);
+        assert_eq!(pick(Some(&installed), false), dev, "une version publiée se désigne elle-même");
+    }
 
     #[test]
     fn windows_xml_daily() {

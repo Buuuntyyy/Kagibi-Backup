@@ -148,6 +148,11 @@ fn has_automatic(jobs: &[Job]) -> bool {
 /// plans.
 fn refresh_schedules_once(jobs: &[Job]) {
     use scheduler::TaskState;
+    // Jamais de réécriture silencieuse en développement : elle ferait lancer les vraies
+    // sauvegardes par `target\debug` (constaté le 04/12/2026).
+    if cfg!(debug_assertions) {
+        return;
+    }
     use std::sync::atomic::{AtomicBool, Ordering};
     static DONE: AtomicBool = AtomicBool::new(false);
     if !has_automatic(jobs) || DONE.swap(true, Ordering::Relaxed) {
@@ -174,8 +179,7 @@ async fn job_reschedule(job_id: String) -> Result<JobView, String> {
         if !job.schedule.is_automatic() {
             return Err("Ce plan se lance à la demande : il n'a pas de planification.".to_string());
         }
-        let exe = std::env::current_exe()
-            .map_err(|e| format!("Chemin de l'application introuvable : {e}"))?;
+        let exe = scheduler::task_exe()?;
         scheduler::install(&exe, &job)?;
         if scheduler::watchdog_state(&exe) != scheduler::TaskState::Current {
             let _ = scheduler::install_watchdog(&exe);
@@ -229,8 +233,7 @@ async fn job_create(new: NewJob) -> Result<JobView, String> {
 
         // Un plan manuel n'a ni tâche planifiée ni surveillance.
         if job.schedule.is_automatic() {
-            let exe = std::env::current_exe()
-                .map_err(|e| format!("Chemin de l'application introuvable : {e}"))?;
+            let exe = scheduler::task_exe()?;
             if let Err(e) = scheduler::install(&exe, &job) {
                 undo_setup(&job);
                 return Err(e);
@@ -258,8 +261,7 @@ async fn job_create(new: NewJob) -> Result<JobView, String> {
 async fn job_update(job_id: String, changes: edit::Changes) -> Result<JobView, String> {
     blocking(move || {
         let store = Store::default_location()?;
-        let exe = std::env::current_exe()
-            .map_err(|e| format!("Chemin de l'application introuvable : {e}"))?;
+        let exe = scheduler::task_exe()?;
         let schedule = |job: &Job| {
             if job.schedule.is_automatic() {
                 scheduler::install(&exe, job)
