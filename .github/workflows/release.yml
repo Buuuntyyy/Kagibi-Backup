@@ -60,5 +60,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           git fetch --force origin "refs/tags/${env:GITHUB_REF_NAME}:refs/tags/${env:GITHUB_REF_NAME}"
+          # git écrit en UTF-8 : sans cela les accents de la note arrivent abîmés (« é » → « ├® »).
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
           $notes = (git for-each-ref "refs/tags/${env:GITHUB_REF_NAME}" --format='%(contents)').Trim()
           powershell -ExecutionPolicy Bypass -File scripts/release.ps1 -Notes "$notes" -Publish
