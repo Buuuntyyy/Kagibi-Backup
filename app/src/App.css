@@ -342,9 +342,12 @@ input[type="radio"] {
 
 /* Le contenu occupe toute la largeur de la fenêtre ; seuls les textes longs gardent une
    largeur de lecture (70ch). */
+/* Pas de marge fixe en bas : elle faisait défiler la page sur du vide quand le contenu
+   tenait presque dans la fenêtre. La marge ne vient que si le contenu dépasse déjà
+   (`.overflowing`, posée par App.tsx). */
 .main {
   min-width: 0;
-  padding: 22px 28px 48px;
+  padding: 22px 28px 0;
 }
 
 /* Pages de lecture et de réglages : une colonne de lecture, centrée sur grand écran. */
@@ -354,13 +357,17 @@ input[type="radio"] {
 }
 
 @media (min-width: 1600px) {
-  .main { padding: 28px 44px 56px; }
+  .main { padding: 28px 44px 0; }
   .columns { column-gap: 44px; }
 }
 
 @media (max-width: 760px) {
   .shell { grid-template-columns: 196px minmax(0, 1fr); }
-  .main { padding: 18px 18px 40px; }
+  .main { padding: 18px 18px 0; }
+}
+
+.main.overflowing {
+  padding-bottom: 32px;
 }
 
 /* ---- Titres et sections ------------------------------------------------------------ */
@@ -454,6 +461,18 @@ button.back {
   flex-wrap: wrap;
   align-items: flex-start;
   column-gap: 32px;
+  /* L'écart entre colonnes passées l'une sous l'autre. */
+  row-gap: 26px;
+}
+
+/* Rien après le dernier élément d'une page : une marge finale la ferait défiler sur du
+   vide. */
+.main > :last-child,
+.main > :last-child > :last-child,
+.main > :last-child > :last-child > :last-child,
+.main .columns > *,
+.main .columns > * > :last-child {
+  margin-bottom: 0;
 }
 
 .columns > .grow {
@@ -1409,6 +1428,10 @@ button.back {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-weight: 600;
+}
+
+.rows > .disk-row:last-child {
+  padding-bottom: 0;
 }
 
 .disk-row .meter {

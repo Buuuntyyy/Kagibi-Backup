@@ -143,6 +143,7 @@ function App() {
   const [notice, setNotice] = useState<Notice | null>(null);
   const [coverage, setCoverage] = useState<CoverageEntry[] | null>(null);
   const [disks, setDisks] = useState<DriveCover[] | null>(null);
+  const main = useRef<HTMLElement>(null);
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
   const [updateHidden, setUpdateHidden] = useState(false);
   const [installing, setInstalling] = useState<InstallState>(null);
@@ -318,6 +319,33 @@ function App() {
     revealItemInDir(path).catch(() => setNotice({ kind: "error", text: missing }));
   }
 
+  // Marge en bas de page seulement quand le contenu dépasse déjà la fenêtre. La mesure
+  // ignore cette marge : l'ajouter ne change pas la réponse.
+  useEffect(() => {
+    const page = main.current;
+    if (!page) return;
+    let frame = 0;
+    const check = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const last = page.lastElementChild;
+        const bottom = last ? last.getBoundingClientRect().bottom + window.scrollY : 0;
+        page.classList.toggle("overflowing", bottom > window.innerHeight + 0.5);
+      });
+    };
+    // La hauteur de la page change quand son contenu dépasse (ou ne dépasse plus) la
+    // fenêtre ; la hauteur de la fenêtre, elle, se suit à part.
+    const observer = new ResizeObserver(check);
+    observer.observe(page);
+    window.addEventListener("resize", check);
+    check();
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      window.removeEventListener("resize", check);
+    };
+  }, [shown, openId]);
+
   // Un écran neuf commence en haut.
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -370,7 +398,7 @@ function App() {
         </div>
       </nav>
 
-      <main className="main">
+      <main className="main" ref={main}>
         {update && (!updateHidden || installing) && (
           <UpdateBanner update={update} installing={installing} onInstall={installUpdate} onLater={() => setUpdateHidden(true)} />
         )}
