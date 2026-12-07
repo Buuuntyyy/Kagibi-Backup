@@ -14,6 +14,7 @@ pub mod export;
 pub mod mirror;
 pub mod notify;
 pub mod progress;
+pub mod putback;
 pub mod runner;
 pub mod scheduler;
 pub mod secrets;
@@ -22,7 +23,7 @@ pub mod title_bar;
 pub mod updates;
 pub mod window_icon;
 
-use engine::{Kopia, Snapshot};
+use engine::{Kopia, Search, Snapshot, VersionEntry};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use store::{
@@ -369,8 +370,155 @@ async fn job_snapshots(job_id: String) -> Result<Vec<Snapshot>, String> {
     .await
 }
 
+/// Une version retrouvée et de quoi la lire.
+struct Version {
+    store: Store,
+    kopia: Kopia,
+    password: String,
+    repo_dir: String,
+    snapshot: Snapshot,
+}
+
+impl Version {
+    /// On retrouve la version dans la liste de Kopia : l'identifiant doit exister ET
+    /// appartenir à ce plan (un dépôt peut contenir les sauvegardes d'autres plans).
+    fn of_plan(job_id: &str, snapshot_id: &str) -> Result<(Version, String), String> {
+        let store = Store::default_location()?;
+        let job = store.find_job(job_id)?;
+        require_protected(&job)?;
+        let password = secrets::get(&job.id)?;
+        let kopia = kopia_for(&store, &job)?;
+        kopia.ensure_repo(Path::new(&job.repo_dir), &password, false)?;
+        let snapshot = kopia
+            .snapshot_list(&password)?
+            .into_iter()
+            .find(|s| s.id == snapshot_id)
+            .filter(|s| job.sources.iter().any(|src| same_path(src, &s.source.path)))
+            .ok_or_else(|| "Cette version n'existe pas dans ce plan.".to_string())?;
+        Ok((Version { store, kopia, password, repo_dir: job.repo_dir, snapshot }, job.name))
+    }
+
+    /// Une version d'une sauvegarde ouverte avec `library_open`.
+    fn of_disk(repo_dir: String, password: String, snapshot_id: &str) -> Result<Version, String> {
+        let store = Store::default_location()?;
+        let kopia = kopia_for_dir(&store, &repo_dir)?;
+        kopia.ensure_repo(Path::new(&repo_dir), &password, false)?;
+        let snapshot = kopia
+            .snapshot_list(&password)?
+            .into_iter()
+            .find(|s| s.id == snapshot_id)
+            .ok_or_else(|| "Cette version n'existe pas dans cette sauvegarde.".to_string())?;
+        Ok(Version { store, kopia, password, repo_dir, snapshot })
+    }
+
+    fn root(&self) -> Result<&str, String> {
+        self.snapshot
+            .root_entry
+            .as_ref()
+            .map(|r| r.obj.as_str())
+            .ok_or_else(|| "Cette version ne peut pas être parcourue.".to_string())
+    }
+
+    /// Contenu d'un dossier de la version ; `path` vide : sa racine.
+    fn browse(&self, path: &str) -> Result<Vec<VersionEntry>, String> {
+        let root = self.root()?;
+        let object = if path.is_empty() {
+            root.to_string()
+        } else {
+            export::relative_parts(path)?;
+            format!("{root}/{path}")
+        };
+        self.kopia.list_directory(&object, &self.password)
+    }
+
+    fn search(&self, query: &str) -> Result<Search, String> {
+        self.kopia.search(self.root()?, query, &self.password)
+    }
+
+    /// Exporte toute la version, ou seulement `paths`. Renvoie le dossier créé.
+    fn export(
+        &self,
+        plan_name: Option<&str>,
+        target: &str,
+        label: &str,
+        paths: &[String],
+    ) -> Result<String, String> {
+        let from = if paths.is_empty() { &self.snapshot.id } else { self.root()? };
+        let dest = export::export_snapshot(
+            &self.kopia,
+            &self.repo_dir,
+            from,
+            &self.snapshot.source.path,
+            label,
+            &PathBuf::from(target),
+            &self.password,
+            paths,
+        )?;
+        // L'export a réussi : un souci d'historique ne doit pas le faire passer pour un échec.
+        let _ = export::record_export(&self.store, plan_name, &self.snapshot, &dest);
+        Ok(dest.to_string_lossy().into_owned())
+    }
+}
+
+#[tauri::command]
+async fn job_browse(job_id: String, snapshot_id: String, path: String) -> Result<Vec<VersionEntry>, String> {
+    blocking(move || Version::of_plan(&job_id, &snapshot_id)?.0.browse(&path)).await
+}
+
+#[tauri::command]
+async fn library_browse(
+    repo_dir: String,
+    password: String,
+    snapshot_id: String,
+    path: String,
+) -> Result<Vec<VersionEntry>, String> {
+    blocking(move || Version::of_disk(repo_dir, password, &snapshot_id)?.browse(&path)).await
+}
+
+#[tauri::command]
+async fn job_search(job_id: String, snapshot_id: String, query: String) -> Result<Search, String> {
+    blocking(move || Version::of_plan(&job_id, &snapshot_id)?.0.search(&query)).await
+}
+
+#[tauri::command]
+async fn library_search(
+    repo_dir: String,
+    password: String,
+    snapshot_id: String,
+    query: String,
+) -> Result<Search, String> {
+    blocking(move || Version::of_disk(repo_dir, password, &snapshot_id)?.search(&query)).await
+}
+
+/// Remet des éléments d'une version d'un plan à leur emplacement d'origine, sans rien
+/// remplacer. Pas pour un disque ouvert : ses chemins sont ceux d'un autre ordinateur.
+#[tauri::command]
+async fn job_put_back(
+    job_id: String,
+    snapshot_id: String,
+    label: String,
+    paths: Vec<String>,
+) -> Result<putback::PutBack, String> {
+    blocking(move || {
+        let (version, _) = Version::of_plan(&job_id, &snapshot_id)?;
+        // La sauvegarde ne doit pas lire le dossier pendant qu'on y écrit.
+        let _lock = version.store.lock_run(&job_id)?.ok_or_else(|| {
+            "Cette sauvegarde est en cours : réessaie quand elle sera terminée.".to_string()
+        })?;
+        putback::put_back(
+            &version.kopia,
+            version.root()?,
+            &paths,
+            Path::new(&version.snapshot.source.path),
+            &label,
+            &version.password,
+        )
+    })
+    .await
+}
+
 /// Exporte une version en fichiers ordinaires dans un nouveau sous-dossier de `target`
-/// (jamais dans un dossier existant). Renvoie le chemin du dossier créé.
+/// (jamais dans un dossier existant). `paths` : les seuls éléments à prendre, tous si vide. Renvoie le chemin du dossier créé.
 /// `label` : date de la version, formatée en heure locale par l'interface.
 #[tauri::command]
 async fn job_export(
@@ -378,37 +526,14 @@ async fn job_export(
     snapshot_id: String,
     target: String,
     label: String,
+    paths: Vec<String>,
 ) -> Result<String, String> {
     blocking(move || {
         if target.trim().is_empty() {
             return Err("Choisis un dossier pour l'export.".to_string());
         }
-        let store = Store::default_location()?;
-        let job = store.find_job(&job_id)?;
-        require_protected(&job)?;
-        let password = secrets::get(&job.id)?;
-        let kopia = kopia_for(&store, &job)?;
-        kopia.ensure_repo(Path::new(&job.repo_dir), &password, false)?;
-        // On retrouve la version dans la liste de Kopia : l'identifiant doit exister ET
-        // appartenir à ce plan (un dépôt peut contenir les sauvegardes d'autres plans).
-        let snapshot = kopia
-            .snapshot_list(&password)?
-            .into_iter()
-            .find(|s| s.id == snapshot_id)
-            .filter(|s| job.sources.iter().any(|src| same_path(src, &s.source.path)))
-            .ok_or_else(|| "Cette version n'existe pas dans ce plan.".to_string())?;
-        let dest = export::export_snapshot(
-            &kopia,
-            &job.repo_dir,
-            &snapshot.id,
-            &snapshot.source.path,
-            &label,
-            &PathBuf::from(&target),
-            &password,
-        )?;
-        // L'export a réussi : un souci d'historique ne doit pas le faire passer pour un échec.
-        let _ = export::record_export(&store, Some(&job.name), &snapshot, &dest);
-        Ok(dest.to_string_lossy().into_owned())
+        let (version, plan_name) = Version::of_plan(&job_id, &snapshot_id)?;
+        version.export(Some(&plan_name), &target, &label, &paths)
     })
     .await
 }
@@ -693,30 +818,13 @@ async fn library_export(
     snapshot_id: String,
     target: String,
     label: String,
+    paths: Vec<String>,
 ) -> Result<String, String> {
     blocking(move || {
         if target.trim().is_empty() {
             return Err("Choisis un dossier pour l'export.".to_string());
         }
-        let store = Store::default_location()?;
-        let kopia = kopia_for_dir(&store, &repo_dir)?;
-        kopia.ensure_repo(Path::new(&repo_dir), &password, false)?;
-        let snapshot = kopia
-            .snapshot_list(&password)?
-            .into_iter()
-            .find(|s| s.id == snapshot_id)
-            .ok_or_else(|| "Cette version n'existe pas dans cette sauvegarde.".to_string())?;
-        let dest = export::export_snapshot(
-            &kopia,
-            &repo_dir,
-            &snapshot.id,
-            &snapshot.source.path,
-            &label,
-            &PathBuf::from(&target),
-            &password,
-        )?;
-        let _ = export::record_export(&store, None, &snapshot, &dest);
-        Ok(dest.to_string_lossy().into_owned())
+        Version::of_disk(repo_dir, password, &snapshot_id)?.export(None, &target, &label, &paths)
     })
     .await
 }
@@ -925,6 +1033,11 @@ pub fn run() {
             job_reschedule,
             job_snapshots,
             job_export,
+            job_browse,
+            library_browse,
+            job_search,
+            library_search,
+            job_put_back,
             sources_size,
             is_backup_folder,
             job_carry_size,

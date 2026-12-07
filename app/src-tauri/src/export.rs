@@ -4,6 +4,9 @@
 //! L'export ne remplace jamais rien : il crée toujours un **nouveau sous-dossier** dans le
 //! dossier choisi (« Documents - 2026-11-20 16h25 »), avec un numéro si le nom existe déjà.
 //! Si l'export échoue en cours de route, le sous-dossier créé (et lui seul) est supprimé.
+//!
+//! On peut ne prendre que des éléments choisis d'une version : ils gardent leur place dans
+//! l'arborescence, ce qui évite que deux fichiers de même nom se télescopent.
 
 use crate::engine::{Kopia, Snapshot};
 use crate::mirror;
@@ -71,10 +74,61 @@ pub(crate) fn create_unique_subdir(parent: &Path, base_name: &str) -> Result<Pat
     Err("Trop d'exports portent déjà ce nom dans ce dossier.".to_string())
 }
 
-/// Exporte le snapshot `snapshot_id` (dossier d'origine `source_path`) dans un nouveau
-/// sous-dossier de `target_parent`, et renvoie son chemin.
+/// Les noms qui composent un chemin à l'intérieur d'une version (« Photos/2025/a.jpg »).
+/// Refuse ce qui sortirait du dossier d'export : Windows retire les points et espaces en
+/// fin de nom, « .. » suivi d'une espace remonterait donc aussi.
+pub fn relative_parts(path: &str) -> Result<Vec<&str>, String> {
+    let parts: Vec<&str> = path.split('/').collect();
+    let unusable = |p: &&str| {
+        p.trim_end_matches(['.', ' ']).is_empty() || (cfg!(windows) && p.contains(['\\', ':']))
+    };
+    if parts.iter().any(unusable) {
+        return Err(format!("« {path} » ne peut pas être récupéré : nom inutilisable ici."));
+    }
+    Ok(parts)
+}
+
+/// Le même chemin sans les éléments déjà compris dans un dossier choisi.
+fn outermost(paths: &[String]) -> Vec<&str> {
+    let mut kept: Vec<&str> = paths.iter().map(String::as_str).collect();
+    kept.sort_unstable();
+    kept.dedup();
+    let all = kept.clone();
+    kept.retain(|p| {
+        !all.iter()
+            .any(|other| p.strip_prefix(other).is_some_and(|rest| rest.starts_with('/')))
+    });
+    kept
+}
+
+/// Copie chaque élément choisi à sa place sous `dest`.
+pub(crate) fn restore_items(
+    kopia: &Kopia,
+    root: &str,
+    paths: &[String],
+    dest: &Path,
+    password: &str,
+) -> Result<(), String> {
+    for path in outermost(paths) {
+        let parts = relative_parts(path)?;
+        let target = parts.iter().fold(dest.to_path_buf(), |dir, part| dir.join(part));
+        // Kopia ne crée pas les dossiers parents d'un fichier.
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("Impossible de créer le dossier « {} » : {e}", parent.display()))?;
+        }
+        kopia.restore(&format!("{root}/{path}"), &target, password)?;
+    }
+    Ok(())
+}
+
+/// Exporte une version (dossier d'origine `source_path`) dans un nouveau sous-dossier de
+/// `target_parent`, et renvoie son chemin. `paths` vide : toute la version, désignée par
+/// `snapshot_id` ; sinon seulement ces éléments, pris sous `snapshot_id` qui est alors le
+/// dossier racine de la version.
 ///
 /// `label` : libellé de date déjà formaté par l'appelant en heure locale.
+#[allow(clippy::too_many_arguments)]
 pub fn export_snapshot(
     kopia: &Kopia,
     repo_dir: &str,
@@ -83,6 +137,7 @@ pub fn export_snapshot(
     label: &str,
     target_parent: &Path,
     password: &str,
+    paths: &[String],
 ) -> Result<PathBuf, String> {
     if !target_parent.is_dir() {
         return Err("Le dossier choisi pour l'export n'existe pas.".to_string());
@@ -95,7 +150,12 @@ pub fn export_snapshot(
     }
     let base = format!("{} - {}", source_name(source_path), sanitize(label));
     let dest = create_unique_subdir(target_parent, &base)?;
-    match kopia.restore(snapshot_id, &dest, password) {
+    let restored = if paths.is_empty() {
+        kopia.restore(snapshot_id, &dest, password)
+    } else {
+        restore_items(kopia, snapshot_id, paths, &dest, password)
+    };
+    match restored {
         Ok(()) => Ok(dest),
         Err(e) => {
             // Ce dossier vient d'être créé par nous et ne contient que l'export raté.
@@ -141,6 +201,28 @@ mod tests {
         assert_eq!(source_name("/Users/moi/Photos"), "Photos");
         assert_eq!(source_name("D:\\"), "D");
         assert_eq!(source_name(""), "Sauvegarde");
+    }
+
+    #[test]
+    fn paths_inside_a_version_never_leave_the_export_folder() {
+        assert_eq!(relative_parts("Photos/2025/a.jpg").unwrap(), ["Photos", "2025", "a.jpg"]);
+        assert_eq!(relative_parts(".config").unwrap(), [".config"]);
+        for bad in ["", "..", "a/../b", "a/.. /b", "a//b", "/a", "a/", "./a"] {
+            assert!(relative_parts(bad).is_err(), "{bad:?}");
+        }
+        if cfg!(windows) {
+            assert!(relative_parts("C:/a").is_err());
+            assert!(relative_parts("a/..\\..\\b").is_err());
+        }
+    }
+
+    #[test]
+    fn nested_choices_are_restored_once() {
+        let chosen: Vec<String> = ["b/c/d", "a b", "b/c", "a", "b/cc", "a", "a b/x"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        assert_eq!(outermost(&chosen), ["a", "a b", "b/c", "b/cc"]);
     }
 
     #[test]

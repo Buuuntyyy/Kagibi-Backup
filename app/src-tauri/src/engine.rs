@@ -55,6 +55,175 @@ pub struct Snapshot {
     pub end_time: String,
     #[serde(default)]
     pub stats: Option<SnapshotStats>,
+    /// Dossier racine de la version : point de départ pour la parcourir.
+    #[serde(default)]
+    pub root_entry: Option<SnapshotRoot>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SnapshotRoot {
+    pub obj: String,
+}
+
+/// Un élément d'un dossier d'une version.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VersionEntry {
+    pub name: String,
+    pub folder: bool,
+    /// Pour un dossier : tout ce qu'il contient.
+    pub size: u64,
+    /// Nombre de fichiers d'un dossier.
+    pub files: Option<u64>,
+    pub modified: String,
+}
+
+/// Ce qu'une recherche par nom a trouvé dans une version.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Search {
+    /// Les premiers résultats, par nom.
+    pub entries: Vec<Found>,
+    /// Nombre de résultats en tout, affichés ou non.
+    pub total: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Found {
+    /// Chemin depuis la racine de la version.
+    pub path: String,
+    pub name: String,
+    pub folder: bool,
+    pub size: u64,
+    pub modified: String,
+}
+
+/// Au-delà, mieux vaut préciser la recherche que dérouler une liste.
+pub const SEARCH_LIMIT: usize = 200;
+
+/// Un nom tel qu'on le tape : sans majuscules ni accents.
+fn fold(text: &str) -> String {
+    let mut folded = String::with_capacity(text.len());
+    for c in text.chars().flat_map(char::to_lowercase) {
+        match c {
+            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' => folded.push('a'),
+            'ç' => folded.push('c'),
+            'è' | 'é' | 'ê' | 'ë' => folded.push('e'),
+            'ì' | 'í' | 'î' | 'ï' => folded.push('i'),
+            'ñ' => folded.push('n'),
+            'ò' | 'ó' | 'ô' | 'õ' | 'ö' => folded.push('o'),
+            'ù' | 'ú' | 'û' | 'ü' => folded.push('u'),
+            'ý' | 'ÿ' => folded.push('y'),
+            'œ' => folded.push_str("oe"),
+            'æ' => folded.push_str("ae"),
+            '’' => folded.push('\''),
+            // Accents écrits à part de leur lettre (fichiers venus d'un Mac).
+            '\u{300}'..='\u{36f}' => {}
+            other => folded.push(other),
+        }
+    }
+    folded
+}
+
+/// Une ligne de `kopia ls --recursive --long` :
+/// droits, taille, date, heure, fuseau, identifiant calé sur 34 colonnes, puis le chemin.
+fn parse_listing_line(line: &str) -> Option<Found> {
+    let mut rest = line;
+    let mut field = || {
+        rest = rest.trim_start_matches(' ');
+        let (value, after) = rest.split_once(' ')?;
+        rest = after;
+        Some(value)
+    };
+    let mode = field()?;
+    let size = field()?.parse().ok()?;
+    let (date, time, _zone) = (field()?, field()?, field()?);
+    let object = field()?;
+    // Les espaces qui calent l'identifiant ; ceux d'après appartiennent au nom.
+    let path = rest.get(34usize.saturating_sub(object.len())..)?;
+    let folder = mode.starts_with('d');
+    let path = path.strip_suffix('/').unwrap_or(path);
+    let name = path.rsplit('/').next()?;
+    (!name.is_empty()).then(|| Found {
+        path: path.to_string(),
+        name: name.to_string(),
+        folder,
+        size,
+        modified: format!("{date}T{time}"),
+    })
+}
+
+/// Les éléments dont le nom contient tous les mots cherchés.
+fn search_listing(listing: impl std::io::BufRead, query: &str) -> std::io::Result<Search> {
+    let words: Vec<String> = query.split_whitespace().map(fold).collect();
+    let mut found: Vec<(String, Found)> = Vec::new();
+    for line in listing.split(b'\n') {
+        let line = line?;
+        let line = String::from_utf8_lossy(&line);
+        let Some(entry) = parse_listing_line(line.trim_end_matches('\r')) else { continue };
+        let name = fold(&entry.name);
+        if !words.is_empty() && words.iter().all(|w| name.contains(w.as_str())) {
+            found.push((name, entry));
+        }
+    }
+    found.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.path.cmp(&b.1.path)));
+    let total = found.len();
+    let entries = found.into_iter().take(SEARCH_LIMIT).map(|(_, e)| e).collect();
+    Ok(Search { entries, total })
+}
+
+/// Réponse de `kopia show` sur un dossier.
+#[derive(Deserialize)]
+struct Directory {
+    stream: String,
+    #[serde(default)]
+    entries: Vec<DirectoryEntry>,
+}
+
+#[derive(Deserialize)]
+struct DirectoryEntry {
+    name: String,
+    #[serde(rename = "type")]
+    kind: String,
+    #[serde(default)]
+    size: u64,
+    #[serde(default)]
+    mtime: String,
+    summ: Option<DirectorySummary>,
+}
+
+#[derive(Deserialize)]
+struct DirectorySummary {
+    #[serde(default)]
+    size: u64,
+    #[serde(default)]
+    files: u64,
+}
+
+/// Dossiers d'abord, puis par nom, sans tenir compte de la casse.
+fn parse_directory(json: &str) -> Result<Vec<VersionEntry>, String> {
+    let unreadable = |e: &dyn std::fmt::Display| format!("Réponse de Kopia illisible : {e}");
+    let directory: Directory = serde_json::from_str(json).map_err(|e| unreadable(&e))?;
+    if directory.stream != "kopia:directory" {
+        return Err(unreadable(&"ce n'est pas un dossier"));
+    }
+    let mut entries: Vec<VersionEntry> = directory
+        .entries
+        .into_iter()
+        .map(|e| {
+            let folder = e.kind == "d";
+            VersionEntry {
+                folder,
+                size: e.summ.as_ref().map_or(e.size, |s| s.size),
+                files: e.summ.as_ref().filter(|_| folder).map(|s| s.files),
+                name: e.name,
+                modified: e.mtime,
+            }
+        })
+        .collect();
+    entries.sort_by_cached_key(|e| (!e.folder, e.name.to_lowercase()));
+    Ok(entries)
 }
 
 /// Arguments de `repository create|connect` pour un dépôt sur dossier.
@@ -252,6 +421,35 @@ mod tests {
         assert_eq!(parse_progress("invalid repository password"), None);
         assert_eq!(parse_size("1.5 GB"), Some(1_500_000_000));
         assert_eq!(parse_size("beaucoup"), None);
+    }
+
+    #[test]
+    fn listing_lines_keep_names_as_they_are() {
+        let file = "-rw-rw-rw-            1 2026-12-07 14:57:56 CET 056c3849be43ca7cd524a24b5c9ee884   Été  2025/ note  à moi.txt";
+        let entry = parse_listing_line(file).unwrap();
+        assert_eq!((entry.path.as_str(), entry.name.as_str()), ("Été  2025/ note  à moi.txt", " note  à moi.txt"));
+        assert_eq!((entry.folder, entry.size, entry.modified.as_str()), (false, 1, "2026-12-07T14:57:56"));
+        let folder = "drwxrwxrwx       168400 2026-12-07 14:58:11 CET k392d96240c5648d150aca85d5a03722e  gros/";
+        let entry = parse_listing_line(folder).unwrap();
+        assert_eq!((entry.path.as_str(), entry.folder, entry.size), ("gros", true, 168400));
+        assert_eq!(parse_listing_line(""), None);
+        assert_eq!(parse_listing_line("error: something"), None);
+    }
+
+    #[test]
+    fn search_ignores_case_and_accents() {
+        assert_eq!(fold("Été à Noël, l’œuvre"), "ete a noel, l'oeuvre");
+        assert_eq!(fold("e\u{301}te\u{301}"), "ete");
+        let line = |n: &str| format!("-rw-rw-rw-            1 2026-12-07 14:57:56 CET {:<34} {n}\r\n", "0123456789abcdef0123456789abcdef");
+        let listing = [line("a/Photo d'Été.jpg"), line("ete/autre.txt"), line("b/ÉTÉ photo.png")].concat();
+        let found = search_listing(listing.as_bytes(), "photo ete").unwrap();
+        // Le nom seul compte, pas le dossier qui le contient.
+        let paths: Vec<&str> = found.entries.iter().map(|e| e.path.as_str()).collect();
+        assert_eq!((paths, found.total), (vec!["b/ÉTÉ photo.png", "a/Photo d'Été.jpg"], 2));
+        assert_eq!(search_listing(listing.as_bytes(), "  ").unwrap().total, 0);
+        let many: String = (0..SEARCH_LIMIT + 5).map(|i| line(&format!("f{i}.txt"))).collect();
+        let found = search_listing(many.as_bytes(), "txt").unwrap();
+        assert_eq!((found.entries.len(), found.total), (SEARCH_LIMIT, SEARCH_LIMIT + 5));
     }
 
     #[test]
@@ -624,7 +822,49 @@ impl Kopia {
         Ok(snapshots)
     }
 
-    /// Restaure un snapshot dans un dossier cible.
+    /// Contenu d'un dossier d'une version. `object` : identifiant de la racine, suivi au
+    /// besoin du chemin (« k1234/Photos/2025 »).
+    pub fn list_directory(&self, object: &str, password: &str) -> Result<Vec<VersionEntry>, String> {
+        let out = self.run(password, &["show", object]).map(Self::stdout)?;
+        parse_directory(&out)
+    }
+
+    /// Cherche par nom dans toute une version (`root` : son dossier racine). La liste est
+    /// lue au fil de l'eau : une grosse sauvegarde en compte des centaines de milliers.
+    pub fn search(&self, root: &str, query: &str, password: &str) -> Result<Search, String> {
+        let mut child = self
+            .command(password, &["ls", "--recursive", "--long", root])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(launch_error)?;
+        // La sortie d'erreur est lue à part : un tube plein bloquerait Kopia.
+        let errors = child.stderr.take().map(|mut err| {
+            std::thread::spawn(move || {
+                let mut bytes = Vec::new();
+                let _ = err.read_to_end(&mut bytes);
+                String::from_utf8_lossy(&bytes).into_owned()
+            })
+        });
+        let found = match child.stdout.take() {
+            Some(out) => search_listing(std::io::BufReader::new(out), query),
+            None => Err(std::io::Error::other("sortie indisponible")),
+        };
+        if found.is_err() {
+            let _ = child.kill();
+        }
+        let status = child.wait().map_err(launch_error)?;
+        let errors = errors.and_then(|t| t.join().ok()).unwrap_or_default();
+        match found {
+            Ok(found) if status.success() => Ok(found),
+            Ok(_) => Err(failure(status, &errors)),
+            Err(e) => Err(format!("Recherche interrompue : {e}")),
+        }
+    }
+
+    /// Restaure un snapshot, ou un élément d'une version (voir [`Kopia::list_directory`]),
+    /// dans `target`.
     pub fn restore(
         &self,
         snapshot_id: &str,

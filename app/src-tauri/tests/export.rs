@@ -55,14 +55,14 @@ fn export_versions() {
     let (v1, v2) = (&snaps[0], &snaps[1]);
 
     // Export de la version 1 : état d'origine, fichiers ordinaires lisibles directement.
-    let d1 = export_snapshot(&kopia, &repo_str, &v1.id, &src_str, "2026-11-20 10h00", &out, pw).unwrap();
+    let d1 = export_snapshot(&kopia, &repo_str, &v1.id, &src_str, "2026-11-20 10h00", &out, pw, &[]).unwrap();
     assert_eq!(d1.file_name().unwrap(), "Mes Documents - 2026-11-20 10h00");
     assert_eq!(fs::read_to_string(d1.join("note.txt")).unwrap(), "version un");
     assert_eq!(fs::read_to_string(d1.join("sous").join("été.txt")).unwrap(), "ancien");
     assert!(!d1.join("nouveau.txt").exists(), "la v1 ne contient pas le fichier ajouté ensuite");
 
     // Export de la version 2 avec le même libellé : nouveau dossier numéroté, v1 intacte.
-    let d2 = export_snapshot(&kopia, &repo_str, &v2.id, &src_str, "2026-11-20 10h00", &out, pw).unwrap();
+    let d2 = export_snapshot(&kopia, &repo_str, &v2.id, &src_str, "2026-11-20 10h00", &out, pw, &[]).unwrap();
     assert_eq!(d2.file_name().unwrap(), "Mes Documents - 2026-11-20 10h00 (2)");
     assert_eq!(fs::read_to_string(d2.join("note.txt")).unwrap(), "version deux");
     assert_eq!(fs::read_to_string(d2.join("nouveau.txt")).unwrap(), "ajouté plus tard");
@@ -73,16 +73,16 @@ fn export_versions() {
 
     // Export dans le dossier de sauvegarde lui-même : refusé, rien créé.
     let before = entries(&repo);
-    assert!(export_snapshot(&kopia, &repo_str, &v1.id, &src_str, "x", &repo, pw).is_err());
+    assert!(export_snapshot(&kopia, &repo_str, &v1.id, &src_str, "x", &repo, pw, &[]).is_err());
     assert_eq!(entries(&repo), before);
 
     // Dossier de destination inexistant : refusé.
-    assert!(export_snapshot(&kopia, &repo_str, &v1.id, &src_str, "x", &root.join("absent"), pw).is_err());
+    assert!(export_snapshot(&kopia, &repo_str, &v1.id, &src_str, "x", &root.join("absent"), pw, &[]).is_err());
 
     // Version inconnue : échec, et le sous-dossier créé est supprimé (on ne laisse pas
     // un dossier vide ou à moitié rempli).
     let before = entries(&out);
-    let err = export_snapshot(&kopia, &repo_str, "0000000000000000", &src_str, "rate", &out, pw);
+    let err = export_snapshot(&kopia, &repo_str, "0000000000000000", &src_str, "rate", &out, pw, &[]);
     assert!(err.is_err());
     assert_eq!(entries(&out), before, "aucun dossier résiduel après un export raté");
 
@@ -116,12 +116,12 @@ fn export_history_records_real_results() {
     let snap = kopia.snapshot_list(pw).unwrap().remove(0);
 
     let store = Store::new(root.join("data"));
-    let dest = export_snapshot(&kopia, &repo_str, &snap.id, &src_str, "2026-11-20 10h00", &out, pw).unwrap();
+    let dest = export_snapshot(&kopia, &repo_str, &snap.id, &src_str, "2026-11-20 10h00", &out, pw, &[]).unwrap();
     let rec = record_export(&store, Some("Mes photos"), &snap, &dest).unwrap();
     assert_eq!((rec.files, rec.bytes), (2, 12));
 
     // Un second export (depuis un disque ouvert directement : pas de nom de plan).
-    let dest2 = export_snapshot(&kopia, &repo_str, &snap.id, &src_str, "2026-11-20 10h00", &out, pw).unwrap();
+    let dest2 = export_snapshot(&kopia, &repo_str, &snap.id, &src_str, "2026-11-20 10h00", &out, pw, &[]).unwrap();
     record_export(&store, None, &snap, &dest2).unwrap();
 
     let list = store.load_exports().unwrap();

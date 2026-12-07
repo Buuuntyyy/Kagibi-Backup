@@ -80,7 +80,7 @@ fn open_and_export_a_backup_made_on_another_computer() {
 
     // Export : fichiers ordinaires, lisibles sans rien.
     let dest = export_snapshot(
-        &kopia, &repo_str, &snaps[0].id, &snaps[0].source.path, "2026-11-20 10h00", &out, pw,
+        &kopia, &repo_str, &snaps[0].id, &snaps[0].source.path, "2026-11-20 10h00", &out, pw, &[],
     )
     .unwrap();
     assert_eq!(dest.file_name().unwrap(), "Photos de famille - 2026-11-20 10h00");
