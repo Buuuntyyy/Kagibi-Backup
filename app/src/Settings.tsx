@@ -1,4 +1,4 @@
-// Réglages : alertes, compteur d'avancement, version et mises à jour.
+// Réglages : démarrage, alertes, compteur d'avancement, version et mises à jour.
 
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -23,6 +23,8 @@ export default function Settings({
 }) {
   const [notifications, setNotifications] = useState<boolean | null>(null);
   const [counter, setCounter] = useState<boolean | null>(null);
+  // `null` : pas proposé sur ce système, ou pas encore lu.
+  const [startup, setStartup] = useState<boolean | null>(null);
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [checking, setChecking] = useState(false);
 
@@ -38,6 +40,24 @@ export default function Settings({
       });
     invoke<AppInfo>("app_info").then(setInfo).catch(() => {});
   }, []);
+
+  // Relu au retour sur la fenêtre : on peut aussi le couper dans les paramètres Windows.
+  useEffect(() => {
+    const read = () => invoke<boolean | null>("autostart_get").then(setStartup).catch(() => {});
+    read();
+    window.addEventListener("focus", read);
+    return () => window.removeEventListener("focus", read);
+  }, []);
+
+  async function toggleStartup(enabled: boolean) {
+    setStartup(enabled);
+    try {
+      await invoke("autostart_set", { enabled });
+    } catch (e) {
+      setStartup(!enabled);
+      setNotice({ kind: "error", text: String(e) });
+    }
+  }
 
   async function check() {
     setChecking(true);
@@ -85,6 +105,24 @@ export default function Settings({
       <header className="page-head">
         <h1>Réglages</h1>
       </header>
+      {startup !== null && (
+        <Section title="Démarrage">
+          <ul className="rows">
+            <li>
+              <label className="switch-row">
+                <span>
+                  Lancer au démarrage de Windows
+                  <span className="muted">
+                    L'application s'ouvre réduite dans la barre des tâches et rattrape les sauvegardes en retard. Laisse-la
+                    réduite : fermée, elle ne vérifie plus. Visible aussi dans Paramètres Windows → Applications → Démarrage.
+                  </span>
+                </span>
+                <input type="checkbox" className="switch" checked={startup} onChange={(e) => toggleStartup(e.currentTarget.checked)} />
+              </label>
+            </li>
+          </ul>
+        </Section>
+      )}
       <Section title="Alertes">
         <ul className="rows">
           {notifications !== null && (

@@ -1,7 +1,9 @@
 pub mod alerts;
+pub mod autostart;
 pub mod awake;
 pub mod browse;
 pub mod carry;
+pub mod catchup;
 pub mod cloud;
 pub mod coverage;
 pub mod drives;
@@ -437,6 +439,17 @@ async fn settings_set_progress(enabled: bool) -> Result<(), String> {
         store.save_settings(&settings)
     })
     .await
+}
+
+/// Lancement au démarrage de Windows ; rien sur un système où il n'est pas proposé.
+#[tauri::command]
+async fn autostart_get() -> Result<Option<bool>, String> {
+    blocking(|| Ok(cfg!(windows).then(autostart::enabled))).await
+}
+
+#[tauri::command]
+async fn autostart_set(enabled: bool) -> Result<(), String> {
+    blocking(move || autostart::set(enabled)).await
 }
 
 /// Envoie une notification d'essai, pour que l'utilisateur vérifie qu'elles lui parviennent
@@ -882,6 +895,14 @@ pub fn run() {
                 // Pour ne jamais la confondre avec la version installée, ouverte à côté.
                 #[cfg(debug_assertions)]
                 let _ = window.set_title("Kagibi Backup (développement)");
+                // Lancée avec Windows : discrète, dans la barre des tâches.
+                if std::env::args().any(|a| a == autostart::MINIMIZED) {
+                    let _ = window.minimize();
+                }
+            }
+            // Pas en développement : il lancerait les vraies sauvegardes avec `target\\debug`.
+            if !cfg!(debug_assertions) {
+                catchup::watch();
             }
             Ok(())
         })
@@ -918,6 +939,8 @@ pub fn run() {
             settings_get,
             settings_set_notifications,
             settings_set_progress,
+            autostart_get,
+            autostart_set,
             notification_test,
             exports_list,
             export_forget,

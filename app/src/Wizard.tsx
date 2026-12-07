@@ -668,7 +668,7 @@ export default function Wizard({
                 </label>
               </div>
               {when !== "once" && (
-                <p className="hint">Si l'ordinateur est éteint à l'heure prévue, la sauvegarde se lance dès son rallumage.</p>
+                <p className="hint">Si l'ordinateur est éteint à l'heure prévue, la sauvegarde est rattrapée ensuite : tout de suite si tu ouvres l'application.</p>
               )}
             </>
           )}

@@ -107,7 +107,9 @@ const FRENCH: Section[] = [
         q: "Faut-il laisser l'application ouverte ?",
         a: [
           "Non. Les sauvegardes automatiques sont confiées au Planificateur de tâches de Windows : elles se lancent à l'heure prévue même si l'application est fermée, sans ouvrir de fenêtre.",
-          "Il faut seulement que l'ordinateur soit allumé et ta session Windows ouverte. Si l'ordinateur était éteint à l'heure prévue, la sauvegarde se lance dès que tu ouvres ta session.",
+          "Il faut seulement que l'ordinateur soit allumé et ta session Windows ouverte. Si l'heure prévue a été manquée (ordinateur éteint ou en veille), Windows relance la sauvegarde de lui-même, mais pas toujours tout de suite.",
+          "Pour rattraper sans attendre, ouvre l'application : tant qu'elle est ouverte, elle lance les sauvegardes en retard, l'une après l'autre. Tu peux ensuite la refermer, elles continuent. Après un échec, elle réessaie au bout d'une heure ; si le disque de destination n'est pas branché, elle attend qu'il le soit.",
+          "Pour que ce soit fait dès l'allumage, active « Lancer au démarrage de Windows » dans « Réglages » : l'application s'ouvre réduite dans la barre des tâches. Laisse-la réduite, car une sortie de veille ne la relance pas.",
         ],
       },
       {

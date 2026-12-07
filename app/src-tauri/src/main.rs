@@ -8,6 +8,10 @@ fn main() {
     if args.iter().any(|a| a == "--check-alerts") {
         std::process::exit(app_lib::alerts::run_check_cli());
     }
+    // Lancé par la fenêtre : rattrape les sauvegardes en retard.
+    if args.iter().any(|a| a == "--catch-up") {
+        std::process::exit(app_lib::catchup::run_cli());
+    }
     if let Some(i) = args.iter().position(|a| a == "--run-job") {
         match args.get(i + 1) {
             Some(id) => std::process::exit(app_lib::runner::run_job_cli(id)),

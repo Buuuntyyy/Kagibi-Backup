@@ -302,6 +302,19 @@ pub fn run_job(store: &Store, kopia_bin: &Path, job: &Job, password: &str) -> Ru
     record(store, job, outcome)
 }
 
+/// Exécute un plan sans fenêtre, avec le mot de passe du trousseau.
+pub fn run_stored(store: &Store, job: &Job) -> RunStatus {
+    if job.kind == JobKind::Simple {
+        // Pas de Kopia ni de mot de passe pour une copie simple.
+        return run_job(store, Path::new(""), job, "");
+    }
+    match (Kopia::locate(), secrets::get(&job.id)) {
+        (Some(bin), Ok(password)) => run_job(store, &bin, job, &password),
+        (None, _) => record(store, job, Err("Kopia introuvable.".to_string())),
+        (_, Err(e)) => record(store, job, Err(e)),
+    }
+}
+
 /// Point d'entrée de `app --run-job <id>` (sans fenêtre). Code de sortie : 0 succès,
 /// 1 échec de la sauvegarde, 2 plan introuvable.
 pub fn run_job_cli(job_id: &str) -> i32 {
@@ -319,16 +332,7 @@ pub fn run_job_cli(job_id: &str) -> i32 {
             return 2;
         }
     };
-    let status = if job.kind == JobKind::Simple {
-        // Pas de Kopia ni de mot de passe pour une copie simple.
-        run_job(&store, Path::new(""), &job, "")
-    } else {
-        match (Kopia::locate(), secrets::get(&job.id)) {
-            (Some(bin), Ok(password)) => run_job(&store, &bin, &job, &password),
-            (None, _) => record(&store, &job, Err("Kopia introuvable.".to_string())),
-            (_, Err(e)) => record(&store, &job, Err(e)),
-        }
-    };
+    let status = run_stored(&store, &job);
     // Un échec doit se savoir tout de suite, pas à la prochaine ouverture de la fenêtre.
     let _ = crate::alerts::check_now(&store);
     println!("{}", status.message);

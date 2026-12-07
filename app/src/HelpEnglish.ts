@@ -68,7 +68,9 @@ export const ENGLISH: Section[] = [
         q: "Do I have to keep the app open?",
         a: [
           "No. Automatic backups are handed to the Windows Task Scheduler: they start at the planned time even when the app is closed, without opening a window.",
-          "The computer only needs to be on and your Windows session open. If the computer was off at the planned time, the backup starts as soon as you open your session.",
+          "The computer only needs to be on and your Windows session open. If the planned time was missed (computer off or asleep), Windows starts the backup again by itself, but not always right away.",
+          "To catch up without waiting, open the app: while it is open, it starts the late backups, one after the other. You can then close it, they carry on. After a failure it tries again an hour later; if the destination drive is not plugged in, it waits until it is.",
+          "To have this done as soon as the computer starts, turn on “Lancer au démarrage de Windows” (Start with Windows) in “Réglages” (Settings): the app opens minimized in the taskbar. Leave it minimized, because waking from sleep does not start it again.",
         ],
       },
       {
