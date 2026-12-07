@@ -26,6 +26,7 @@ import {
   Progress,
   RunStatus,
   capitalize,
+  samePath,
   describeSchedule,
   jobStatus,
   jobTitle,
@@ -213,6 +214,10 @@ function App() {
       .then((l) => setDisks(l ?? []))
       .catch(() => setDisks([]));
   }, []);
+
+  // Un disque sauvegardé entier figure déjà sous « Autres disques » : pas une seconde fois
+  // parmi les dossiers. Débranché, il n'y est plus et reste donc dans les dossiers.
+  const folders = coverage?.filter((e) => e.personal || !disks?.some((d) => samePath(d.root, e.path))) ?? null;
 
   // Avec un type (boutons Sauvegarder / Copier d'une ligne) : assistant raccourci, qui
   // saute le type, le contenu et la fréquence. Sans type : l'assistant le demande.
@@ -412,7 +417,7 @@ function App() {
             jobs={jobs}
             running={busy}
             progress={progress}
-            coverage={coverage}
+            coverage={folders}
             disks={disks}
             snapshots={snapshots}
             drives={drives}
@@ -456,7 +461,7 @@ function App() {
                 <h1>Mes dossiers</h1>
               </div>
             </header>
-            <Computer coverage={coverage} disks={disks} onAdd={addFolders} />
+            <Computer coverage={folders} disks={disks} onAdd={addFolders} />
           </>
         )}
 

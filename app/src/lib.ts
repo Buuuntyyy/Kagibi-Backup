@@ -252,8 +252,29 @@ export function formatSize(bytes: number): string {
   return `${value.toFixed(i === 0 ? 0 : 1).replace(".", ",")} ${units[i]}`;
 }
 
-/** Dernier élément d'un chemin : « C:\Users\moi\Documents » → « Documents ». */
+/** La lettre d'un chemin qui désigne un disque entier (« D:\ »). */
+function wholeDrive(path: string): string | null {
+  return /^([A-Za-z]):[\\/]*$/.exec(path)?.[1].toUpperCase() ?? null;
+}
+
+/** Le même dossier, quelles que soient la casse et les barres obliques. */
+export function samePath(a: string, b: string): boolean {
+  const norm = (s: string) => s.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+  return norm(a) === norm(b);
+}
+
+/** Comme `baseName`, mais un disque entier porte son nom (« Données ») s'il en a un. */
+export function sourceName(path: string, drives: Drive[] | null): string {
+  const letter = wholeDrive(path);
+  const label = letter && drives?.find((d) => d.root.toUpperCase().startsWith(`${letter}:`))?.label;
+  return label || baseName(path);
+}
+
+/** Dernier élément d'un chemin : « C:\Users\moi\Documents » → « Documents ». Un disque
+ *  entier : « Disque D ». */
 export function baseName(path: string): string {
+  const letter = wholeDrive(path);
+  if (letter) return `Disque ${letter}`;
   const parts = path.replace(/[\\/]+$/, "").split(/[\\/]/);
   return parts[parts.length - 1] || path;
 }

@@ -24,6 +24,8 @@ import {
   formatSize,
   joinPath,
   pickFolders,
+  samePath,
+  sourceName,
 } from "./lib";
 import {
   IconCheck,
@@ -63,14 +65,7 @@ function isInside(child: string, parent: string): boolean {
 /** Le nom d'un dossier choisi : celui d'un dossier personnel (« Images »), d'un disque
  *  entier (« Données », sinon « Disque D »), ou son dernier élément. */
 function sourceLabel(s: string, suggested: { label: string; path: string }[], drives: Drive[] | null): string {
-  const personal = suggested.find((x) => x.path === s)?.label;
-  if (personal) return personal;
-  const letter = /^([A-Za-z]):[\\/]?$/.exec(s)?.[1]?.toUpperCase();
-  if (letter) {
-    const d = drives?.find((x) => x.root.toUpperCase().startsWith(`${letter}:`));
-    return d?.label || `Disque ${letter}`;
-  }
-  return baseName(s);
+  return suggested.find((x) => x.path === s)?.label ?? sourceName(s, drives);
 }
 
 /** Nom proposé d'après les dossiers, en français pour les dossiers personnels
@@ -87,11 +82,6 @@ function defaultName(sources: string[], suggested: { label: string; path: string
   if (names.length === 1) return names[0];
   if (names.length === 2) return `${names[0]} et ${names[1]}`;
   return `${names[0]}, ${names[1]} et ${names.length - 2} autre${names.length > 3 ? "s" : ""}`;
-}
-
-function samePath(a: string, b: string): boolean {
-  const norm = (s: string) => s.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
-  return norm(a) === norm(b);
 }
 
 function DriveIcon({ d, size = 22 }: { d: Drive; size?: number }) {
@@ -227,6 +217,14 @@ export default function Wizard({
     const same = drives.find((d) => !d.system && d.root.toLowerCase() === root);
     if (same) setDest({ type: "drive", root: same.root });
   }, [drives, clouds]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Un disque choisi comme destination puis ajouté au contenu n'est plus une destination :
+  // la création serait refusée tout à la fin.
+  useEffect(() => {
+    if (dest?.type === "drive" && sources.some((s) => samePath(s, dest.root))) {
+      setDest(edit ? { type: "current" } : null);
+    }
+  }, [sources, dest]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // En mode raccourci, la fréquence garde sa valeur par défaut sauf si on la modifie.
   const skipFrequency = shortcut && !editingFrequency;
@@ -797,7 +795,7 @@ export default function Wizard({
               )}
               {removed.length > 0 && (
                 <p className="callout">
-                  Retiré : {removed.map(baseName).join(", ")}.{" "}
+                  Retiré : {removed.map((s) => sourceName(s, drives)).join(", ")}.{" "}
                   {isSimple
                     ? "La copie déjà faite reste sur la destination, mais n'est plus mise à jour."
                     : "Les versions déjà sauvegardées restent sur la destination, mais ne sont plus listées dans ce plan (« Récupérer », puis « Ouvrir un autre disque… »)."}

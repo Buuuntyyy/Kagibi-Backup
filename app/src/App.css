@@ -1356,7 +1356,7 @@ button.back {
   color: var(--muted);
 }
 
-.chips-group:first-of-type {
+.lead + .chips-group {
   margin-top: 0;
 }
 
