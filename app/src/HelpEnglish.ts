@@ -134,7 +134,10 @@ export const ENGLISH: Section[] = [
         q: "How do I find a lost file or an old version?",
         a: [
           "Click “Récupérer des fichiers” (Recover files) at the top of the “Vue d'ensemble” (Overview), or open the backup itself, which shows its timeline of versions. Choose the date before the problem, the folder to copy the files to (Downloads is suggested), then “Récupérer cette version” (Recover this version).",
-          "The files of that version are copied into a new folder, where you said, readable in File Explorer. Take what you need from it. Your current files and the backup are not changed.",
+          "To take back only one file or a few folders, click “Choisir des fichiers” (Choose files): open the folders of that version, tick what you want (a ticked folder is taken whole), then confirm.",
+          "Don't remember where it was? In the same window, type part of its name and press Enter, without minding accents or capitals. The search covers the version of the chosen date: a deleted file is found in an older version.",
+          "What you recover is copied into a new folder, where you said, readable in File Explorer. The chosen files keep their folders there. Your current files and the backup are not changed.",
+          "For files chosen from one of your backups, you can also ask for “À leur emplacement d'origine” (To their original location). Nothing is replaced: what was missing goes back, an identical file is left alone, and if a file has changed since, it is kept and the older version is put next to it, with its date in the name.",
         ],
       },
       {

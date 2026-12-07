@@ -173,7 +173,10 @@ const FRENCH: Section[] = [
         q: "Comment retrouver un fichier perdu ou une ancienne version ?",
         a: [
           "Clique sur « Récupérer des fichiers » en haut de la « Vue d'ensemble » (ou ouvre la sauvegarde elle-même, qui montre sa frise des versions). Choisis la date d'avant le problème, le dossier où copier les fichiers (Téléchargements est proposé), puis « Récupérer cette version ».",
-          "Les fichiers de cette version sont copiés dans un nouveau dossier, à l'endroit que tu indiques, lisibles dans l'Explorateur. Tu y prends ce dont tu as besoin. Tes fichiers actuels et la sauvegarde ne sont pas modifiés.",
+          "Pour ne reprendre qu'un fichier ou quelques dossiers, clique sur « Choisir des fichiers » : ouvre les dossiers de cette version, coche ce que tu veux (un dossier coché est pris en entier), puis valide.",
+          "Tu ne sais plus où il était ? Dans la même fenêtre, tape une partie de son nom et appuie sur Entrée, sans te soucier des accents ni des majuscules. La recherche porte sur la version de la date choisie : un fichier supprimé se retrouve dans une version plus ancienne.",
+          "Ce que tu récupères est copié dans un nouveau dossier, à l'endroit que tu indiques, lisible dans l'Explorateur. Les fichiers choisis y gardent leurs dossiers. Tes fichiers actuels et la sauvegarde ne sont pas modifiés.",
+          "Pour des fichiers choisis dans une de tes sauvegardes, tu peux aussi demander « À leur emplacement d'origine ». Rien n'est remplacé : ce qui manquait revient à sa place, un fichier identique n'est pas touché, et si un fichier a changé depuis, il est gardé et l'ancienne version est posée à côté, avec sa date dans le nom.",
         ],
       },
       {
