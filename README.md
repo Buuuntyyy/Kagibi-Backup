@@ -1,35 +1,34 @@
 # Kagibi Backup
 
-*English: [README.en.md](README.en.md)*
+**English** · [Français](README.fr.md)
 
-Outil de sauvegarde simple pour Windows (et macOS, non testé), grand public. Sauvegarde
-protégée avec versions et mot de passe (moteur [Kopia](https://github.com/kopia/kopia)),
-copie simple en fichiers ordinaires, export de versions, planification et alertes.
+A simple backup tool for Windows (and macOS, untested), for the general public. Protected
+backup with versions and a password (engine: [Kopia](https://github.com/kopia/kopia)), plain
+copy as ordinary files, export of versions, scheduling and alerts.
 
-Ce fichier s'adresse aux développeurs. La documentation pour les utilisateurs est dans
-l'application elle-même, onglet « Aide », en français et en anglais (`app/src/Help.tsx` et
-`app/src/HelpEnglish.ts`). Le détail des choix et la feuille de route sont dans
-[ARCHITECTURE.md](ARCHITECTURE.md).
+This file is for developers. User documentation lives in the app itself, in the help tab
+(« Aide »), in French and English (`app/src/Help.tsx` and `app/src/HelpEnglish.ts`). Design
+decisions and the roadmap are in [ARCHITECTURE.en.md](ARCHITECTURE.en.md). The app's screens
+are in French only for now.
 
-## Première installation de l'environnement
+## Setting up the environment
 
-Prérequis : Node.js et Rust.
+Requirements: Node.js and Rust.
 
-Kopia est **embarqué** dans l'application (programme « sidecar » de Tauri). Il n'est pas
-versionné (50 Mo) : il faut le récupérer **avant la première compilation**, sinon Tauri
-refuse de compiler.
+Kopia is **bundled** with the app (a Tauri "sidecar" program). It is not committed (50 MB):
+fetch it **before the first build**, otherwise Tauri refuses to compile.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\fetch-kopia.ps1
 ```
 
-Le script télécharge la version officielle fixée dans le script, **vérifie sa somme SHA-256**
-(il n'écrit rien si elle est mauvaise), puis place le programme dans
-`app\src-tauri\binaries\`. Option `-ZipPath <archive>` pour partir d'une archive déjà
-téléchargée, sans réseau. Pour changer de version : modifier la version et la somme de
-contrôle dans le script (la somme est publiée dans `checksums.txt` de la version Kopia).
+The script downloads the official release pinned in the script, **checks its SHA-256 sum**
+(it writes nothing if the sum is wrong), then puts the program in `app\src-tauri\binaries\`.
+Option `-ZipPath <archive>` starts from an archive already downloaded, without network. To
+change versions: edit the version and the checksum in the script (the checksum is published
+in `checksums.txt` of the Kopia release).
 
-## Développer
+## Developing
 
 ```powershell
 cd app
@@ -37,105 +36,103 @@ npm install
 npm run tauri dev
 ```
 
-En développement, l'application trouve Kopia dans cet ordre : variable `KOPIA_PATH`, Kopia
-livré à côté de l'exécutable, `binaries\` (récupéré par le script), puis le `PATH`. Une
-application installée n'utilise que `KOPIA_PATH` et son propre Kopia : jamais un Kopia pris au
-hasard sur la machine.
+In development, the app looks for Kopia in this order: the `KOPIA_PATH` variable, Kopia
+shipped next to the executable, `binaries\` (fetched by the script), then the `PATH`. An
+installed app only uses `KOPIA_PATH` and its own Kopia: never a Kopia picked at random on
+the machine.
 
-## Construire l'installeur Windows
+## Building the Windows installer
 
 ```powershell
 cd app
 npx tauri build
 ```
 
-(Seul l'installeur NSIS est configuré dans `tauri.conf.json`. Éviter
-`npm run tauri build -- --bundles nsis` dans PowerShell : PowerShell retire le `--` et
-l'option arrive à npm au lieu de Tauri.)
+(Only the NSIS installer is configured in `tauri.conf.json`. Avoid
+`npm run tauri build -- --bundles nsis` in PowerShell: PowerShell drops the `--` and the
+option reaches npm instead of Tauri.)
 
-Produit `app\src-tauri\target\release\bundle\nsis\Kagibi Backup_<version>_x64-setup.exe`
-(environ 14 Mo, Kopia compris). Installation dans **Program Files** (Windows demande une
-autorisation administrateur une fois), en français. Application non signée : Windows
-Defender a déjà supprimé une version précédente comme logiciel suspect, voir
-« Distribution » dans [ARCHITECTURE.md](ARCHITECTURE.md). La première construction fait télécharger NSIS (l'outil qui
-assemble l'installeur) par Tauri, depuis les dépôts officiels `tauri-apps`.
+Produces `app\src-tauri\target\release\bundle\nsis\Kagibi Backup_<version>_x64-setup.exe`
+(about 14 MB, Kopia included). Installs into **Program Files** (Windows asks for
+administrator permission once), in French. The app is not signed: Windows Defender once
+removed an earlier build as suspicious software, see "Distribution" in
+[ARCHITECTURE.en.md](ARCHITECTURE.en.md). The first build makes Tauri download NSIS (the
+tool that assembles the installer) from the official `tauri-apps` repositories.
 
-À la désinstallation, les tâches planifiées de l'application sont retirées (pas lors d'une
-mise à jour) ; les sauvegardes déjà faites sur les disques ne sont jamais touchées.
+On uninstall, the app's scheduled tasks are removed (not during an update); backups already
+made on drives are never touched.
 
-Pas encore : signature de code (Windows SmartScreen affichera un avertissement), macOS.
+Not yet: code signing (Windows SmartScreen will show a warning), macOS.
 
-## Publier une mise à jour
+## Publishing an update
 
-Les mises à jour passent par les **Releases GitHub** de ce dépôt : l'application lit le
-`latest.json` de la dernière Release publique (`ENDPOINT` dans
-`app/src-tauri/src/updates.rs`), qui désigne l'installeur signé de cette Release. Un simple
-`git push` ne publie rien : il faut une Release. Le dépôt doit rester **public** et ne
-jamais être renommé ni déplacé, sinon les versions installées ne trouvent plus les mises à
-jour.
+Updates go through this repository's **GitHub Releases**: the app reads the `latest.json` of
+the latest public Release (`ENDPOINT` in `app/src-tauri/src/updates.rs`), which points to
+that Release's signed installer. A plain `git push` publishes nothing: a Release is needed.
+The repository must stay **public** and never be renamed or moved, otherwise installed
+versions no longer find updates.
 
-Tant que `app\src-tauri\updater-key.pub` est vide, les mises à jour sont désactivées.
-**Une version diffusée sans clé ne pourra jamais se mettre à jour seule** : ceux qui l'ont
-devront réinstaller à la main une version construite avec la clé.
+As long as `app\src-tauri\updater-key.pub` is empty, updates are disabled. **A version
+shipped without a key can never update itself**: whoever has it will need to reinstall by
+hand a version built with the key.
 
-**Une seule fois : créer la clé de signature.**
+**Once: create the signing key.**
 
 ```powershell
 cd app
 npx tauri signer generate -w $env:USERPROFILE\.tauri\kagibi-updater.key
 ```
 
-La commande demande un mot de passe et crée deux fichiers. Copier le contenu de
-`kagibi-updater.key.pub` dans `app\src-tauri\updater-key.pub` (versionné), valider et
-pousser. La clé privée (`kagibi-updater.key`) reste **hors du projet** ; en garder une copie
-sûre (gestionnaire de mots de passe et support hors ligne) : la perdre empêche
-définitivement toute mise à jour des installations existantes, la laisser fuiter permet à
-n'importe qui d'en publier.
+The command asks for a password and creates two files. Copy the content of
+`kagibi-updater.key.pub` into `app\src-tauri\updater-key.pub` (committed), commit and push.
+The private key (`kagibi-updater.key`) stays **outside the project**; keep a safe copy of
+it (password manager and offline media): losing it permanently prevents any update of
+existing installations, leaking it lets anyone publish one.
 
-Pour la publication automatique, ajouter aussi deux secrets au dépôt (GitHub, Settings >
-Secrets and variables > Actions) : `TAURI_SIGNING_PRIVATE_KEY` (le **contenu** du fichier
-`kagibi-updater.key`) et `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (son mot de passe).
+For automatic publishing, also add two secrets to the repository (GitHub, Settings >
+Secrets and variables > Actions): `TAURI_SIGNING_PRIVATE_KEY` (the **content** of the
+`kagibi-updater.key` file) and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (its password).
 
-**À chaque version.**
+**For each version.**
 
-1. Augmenter `version` dans `app\src-tauri\Cargo.toml` (seul endroit où elle est fixée :
-   `tauri.conf.json` n'en a pas, un test le vérifie), valider et pousser.
-2. Publier, au choix :
-   - **automatiquement** : pousser une étiquette du même numéro ; son message devient la
-     note affichée dans l'application. GitHub construit, signe et publie la Release
-     (`.github/workflows/release.yml`, une quinzaine de minutes ; suivi dans l'onglet
-     « Actions » du dépôt).
+1. Raise `version` in `app\src-tauri\Cargo.toml` (the only place it is set:
+   `tauri.conf.json` has none, a test checks this), commit and push.
+2. Publish, either:
+   - **automatically**: push a tag with the same number; its message becomes the note
+     shown in the app. GitHub builds, signs and publishes the Release
+     (`.github/workflows/release.yml`, about fifteen minutes; follow it in the repository's
+     "Actions" tab).
 
      ```powershell
-     git tag -a v0.2.0 -m "Ce qui change, en une ou deux phrases."
+     git tag -a v0.2.0 -m "What changes, in one or two sentences."
      git push origin v0.2.0
      ```
 
-   - **depuis ce PC** (`gh` connecté au compte du dépôt) :
+   - **from this PC** (`gh` signed in to the repository's account):
 
      ```powershell
      $env:TAURI_SIGNING_PRIVATE_KEY = "$env:USERPROFILE\.tauri\kagibi-updater.key"
-     $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = Read-Host "Mot de passe de la clé"
-     powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Notes "Ce qui change." -Publish
+     $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = Read-Host "Key password"
+     powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Notes "What changes." -Publish
      ```
 
-   `scripts\release.ps1 -Plan` affiche ce qui serait publié, sans rien construire. Dans les
-   deux cas la Release est d'abord créée en brouillon avec ses deux fichiers, puis rendue
-   publique d'un coup : une application ne voit jamais une Release à moitié envoyée. Une
-   version déjà publiée est refusée.
+   `scripts\release.ps1 -Plan` shows what would be published, without building anything.
+   Either way the Release is first created as a draft with its two files, then made public
+   at once: an app never sees a half-uploaded Release. A version already published is
+   refused.
 
-Les applications installées le voient à leur prochaine ouverture (puis toutes les 6 heures)
-et par la surveillance quotidienne de 11 h (notification, une fois par version).
-Pas de retour en arrière : pour corriger une version défectueuse, publier une version
-supérieure (ne pas supprimer la Release fautive avant, sinon la « dernière » redevient la
-précédente, sans conséquence grave). Installer à la main une version plus ancienne passe
-par une désinstallation hors mode mise à jour, qui retire les tâches des plans
-(l'application propose ensuite « Réactiver » pour chacun ; constaté le 25/11/2026).
-`KAGIBI_UPDATE_URL` redirige la recherche vers une autre adresse, pour les essais (la
-signature reste vérifiée). Une adresse en `http` n'est acceptée que par une version
-construite avec `dangerousInsecureTransportProtocol` (essais uniquement).
-L'application n'est pas signée numériquement : Windows SmartScreen avertit à chaque
-installation, et Defender peut la bloquer (voir « Distribution » dans ARCHITECTURE).
+Installed apps see it the next time they open (then every 6 hours) and through the daily
+check at 11:00 (a notification, once per version). There is no rollback: to fix a faulty
+version, publish a higher one (do not delete the faulty Release first, otherwise the
+"latest" becomes the previous one again, which does no serious harm). Installing an older
+version by hand goes through an uninstall outside update mode, which removes the plans'
+tasks (the app then offers « Réactiver », Reactivate, for each one; observed on
+25/11/2026).
+`KAGIBI_UPDATE_URL` points the check to another address, for testing (the signature is
+still checked). An `http` address is only accepted by a build made with
+`dangerousInsecureTransportProtocol` (testing only).
+The app is not code-signed: Windows SmartScreen warns at each installation, and Defender
+may block it (see "Distribution" in ARCHITECTURE).
 
 ## Tests
 
@@ -144,23 +141,23 @@ cd app\src-tauri
 cargo test
 ```
 
-Les tests d'intégration utilisent le vrai Kopia (ils sont ignorés avec un message s'il est
-introuvable). Aucune notification n'est affichée pendant les tests.
+Integration tests use the real Kopia (they are skipped with a message if it cannot be
+found). No notification is shown during tests.
 
-Tests qui touchent à la machine (Planificateur de tâches, trousseau, notification réelle),
-ignorés par défaut, à lancer volontairement :
+Tests that touch the machine (Task Scheduler, credential store, real notification) are
+ignored by default and must be run on purpose:
 
 ```powershell
 cargo test --test system -- --ignored --skip real_toast
-cargo test --test system real_toast -- --ignored   # affiche une vraie notification
+cargo test --test system real_toast -- --ignored   # shows a real notification
 ```
 
-Chaque test nettoie derrière lui. Variables utiles : `BACKUP_APP_DATA_DIR` (redirige les
-données de l'application) et `BACKUP_APP_NO_NOTIFY` (désactive les notifications).
+Each test cleans up after itself. Useful variables: `BACKUP_APP_DATA_DIR` (redirects the
+app's data) and `BACKUP_APP_NO_NOTIFY` (turns notifications off).
 
-## Documentation en deux langues
+## Documentation in two languages
 
-L'aide de l'application, ce README et ARCHITECTURE existent en français et en anglais. Une
-modification de l'un se reporte dans l'autre : en français `README.md`, `ARCHITECTURE.md` et
-`app/src/Help.tsx` ; en anglais `README.en.md`, `ARCHITECTURE.en.md` et
+The help in the app, this README and ARCHITECTURE exist in French and English. A change to
+one must be made to the other: French files are `README.fr.md`, `ARCHITECTURE.md` and
+`app/src/Help.tsx`; English files are `README.md`, `ARCHITECTURE.en.md` and
 `app/src/HelpEnglish.ts`.
