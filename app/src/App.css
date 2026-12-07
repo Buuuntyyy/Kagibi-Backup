@@ -1229,6 +1229,127 @@ button.back {
   border-top: 1px solid var(--line);
 }
 
+/* Où récupérer : au-dessus du choix du dossier. */
+.options.where {
+  margin: 10px 0 8px;
+}
+
+/* Parcourir une version : hauteur fixe, pour que la fenêtre ne saute pas d'un dossier à
+   l'autre. */
+.picker {
+  height: min(620px, calc(100vh - 40px));
+}
+
+.picker-search {
+  display: flex;
+  gap: 8px;
+  padding: 4px 22px 8px;
+}
+
+.picker-search input {
+  flex: 1;
+  min-width: 0;
+}
+
+.crumbs.found {
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  padding: 2px 22px 8px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.crumbs > span + span::before {
+  content: "›";
+  padding: 0 8px;
+  color: var(--muted);
+}
+
+.picker .wizard-body {
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+
+.entries {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.entries li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto 80px;
+  align-items: center;
+  gap: 12px;
+  min-height: 38px;
+  border-bottom: 1px solid var(--line);
+}
+
+.entries li:last-child {
+  border-bottom: none;
+}
+
+.entries li > .num:last-child {
+  text-align: right;
+}
+
+.entry-main {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.entry-main > * {
+  max-width: 100%;
+}
+
+/* Où se trouve un résultat de recherche, sous son nom. */
+button.entry-where.link {
+  display: block;
+  min-height: 0;
+  margin: -4px 0 4px 24px;
+  padding-left: 4px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.entry-name {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  min-width: 0;
+  text-align: left;
+}
+
+/* Les fichiers s'alignent sur le nom des dossiers, après leur icône. */
+.entry-name.file {
+  padding-left: 28px;
+}
+
+.entry-name span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.picker-count {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--muted);
+}
+
 .lead {
   margin: 0 0 12px;
   font-size: 15px;

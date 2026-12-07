@@ -1,13 +1,15 @@
-// Récupérer des fichiers d'une sauvegarde sécurisée : choisir une date, puis où copier les
-// fichiers. Depuis un de ses plans (le mot de passe est déjà dans le trousseau) ou depuis un
-// disque ouvert directement, par exemple sur un nouvel ordinateur. Rien n'est modifié sur la
-// sauvegarde ; le mot de passe d'un disque n'est gardé que tant que cet écran est ouvert.
+// Récupérer des fichiers d'une sauvegarde sécurisée : choisir une date, ce qu'on reprend,
+// puis où le copier. Depuis un de ses plans (le mot de passe est déjà dans le trousseau) ou
+// depuis un disque ouvert directement, par exemple sur un nouvel ordinateur. Rien n'est
+// modifié sur la sauvegarde ni remplacé sur l'ordinateur ; le mot de passe d'un disque n'est
+// gardé que tant que cet écran est ouvert.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { Job, SetNotice, Snapshot, baseName, exportLabel, formatDate, formatSize, pickFolders, versionDate } from "./lib";
 import { Section } from "./parts";
+import FilePicker, { Search, VersionEntry } from "./FilePicker";
 
 interface ExportItem {
   id: string;
@@ -20,6 +22,24 @@ interface ExportItem {
   files: number;
   bytes: number;
   exists: boolean;
+}
+
+interface PutBack {
+  restored: number;
+  unchanged: number;
+  beside: string[];
+  shown: string | null;
+}
+
+/** Ce qui s'est passé en remettant des fichiers à leur place, en une phrase par cas. */
+function putBackText(r: PutBack): string {
+  const s = (n: number) => (n > 1 ? "s" : "");
+  const parts: string[] = [];
+  if (r.restored) parts.push(r.restored > 1 ? `${r.restored} fichiers remis à leur place.` : "1 fichier remis à sa place.");
+  if (r.beside.length === 1) parts.push(`Un élément avait changé : il est gardé, et la version récupérée est à côté, « ${baseName(r.beside[0])} ».`);
+  if (r.beside.length > 1) parts.push(`${r.beside.length} éléments avaient changé : ils sont gardés, et les versions récupérées sont à côté.`);
+  if (r.unchanged) parts.push(`${r.unchanged} fichier${s(r.unchanged)} identique${s(r.unchanged)} laissé${s(r.unchanged)} tel${s(r.unchanged)} quel${s(r.unchanged)}.`);
+  return parts.join(" ") || "Les dossiers sont à leur place.";
 }
 
 // Historique des exports. Retirer une ligne ne supprime jamais les fichiers.
@@ -118,11 +138,20 @@ export default function Recover({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [rev, setRev] = useState(0);
+  // Éléments choisis, pour la version où on les a cochés ; aucun : toute la version.
+  const [choice, setChoice] = useState<{ id: string; paths: string[] } | null>(null);
+  const [picking, setPicking] = useState(false);
+  const [inPlace, setInPlace] = useState(false);
   // Seule la dernière lecture demandée compte.
   const request = useRef(0);
 
   const selectedId = protectedJobs.some((j) => j.id === jobId) ? jobId : protectedJobs[0]?.id ?? "";
   const selected = snaps?.find((s) => s.id === picked) ?? snaps?.[0] ?? null;
+  const paths = selected && choice?.id === selected.id ? choice.paths : [];
+  // Seulement des éléments choisis, d'une sauvegarde de cet ordinateur : un disque ouvert
+  // porte les chemins d'un autre.
+  const canPutBack = mode === "plan" && paths.length > 0;
+  const putting = canPutBack && inPlace;
 
   const clear = () => {
     request.current++;
@@ -172,16 +201,34 @@ export default function Recover({
     if (dir) setTarget(dir);
   }
 
+  const browse = useCallback(
+    (path: string) =>
+      mode === "plan"
+        ? invoke<VersionEntry[]>("job_browse", { jobId: selectedId, snapshotId: selected?.id, path })
+        : invoke<VersionEntry[]>("library_browse", { repoDir, password, snapshotId: selected?.id, path }),
+    [mode, selectedId, selected?.id, repoDir, password],
+  );
+  const search = (query: string) =>
+    mode === "plan"
+      ? invoke<Search>("job_search", { jobId: selectedId, snapshotId: selected?.id, query })
+      : invoke<Search>("library_search", { repoDir, password, snapshotId: selected?.id, query });
+  const closePicker = useCallback(() => setPicking(false), []);
+
   async function exportSelected() {
-    if (!selected || !target) return;
+    if (!selected || (!putting && !target)) return;
     setBusy(true);
     setNotice({ kind: "info", text: "Récupération en cours (selon la taille, cela peut durer)…" });
     try {
       const label = exportLabel(new Date(selected.startTime));
+      if (putting) {
+        const report = await invoke<PutBack>("job_put_back", { jobId: selectedId, snapshotId: selected.id, label, paths });
+        setNotice({ kind: "ok", text: putBackText(report), path: report.shown ?? undefined });
+        return;
+      }
       const path =
         mode === "plan"
-          ? await invoke<string>("job_export", { jobId: selectedId, snapshotId: selected.id, target, label })
-          : await invoke<string>("library_export", { repoDir, password, snapshotId: selected.id, target, label });
+          ? await invoke<string>("job_export", { jobId: selectedId, snapshotId: selected.id, target, label, paths })
+          : await invoke<string>("library_export", { repoDir, password, snapshotId: selected.id, target, label, paths });
       setNotice({ kind: "ok", text: `Fichiers récupérés dans ${path}`, path });
       setRev((r) => r + 1);
     } catch (e) {
@@ -199,7 +246,7 @@ export default function Recover({
       <header className="page-head">
         <div>
           <h1>Récupérer mes fichiers</h1>
-          <p className="sub">Choisis une date, puis l'endroit où copier les fichiers.</p>
+          <p className="sub">Choisis une date, ce que tu veux reprendre, puis où le copier.</p>
         </div>
         {protectedJobs.length > 0 && (
           <button
@@ -319,11 +366,45 @@ export default function Recover({
           </Section>
 
           <div className="side-column wide">
-            <Section title="2. Où copier les fichiers ?">
-              <button className="target" disabled={busy} onClick={chooseTarget}>
-                <span title={target}>{target || "Aucun dossier choisi"}</span>
-                <strong>{target ? "Changer" : "Choisir"}</strong>
+            <Section title="2. Quels fichiers ?">
+              <button className="target" disabled={busy || !selected} onClick={() => setPicking(true)}>
+                <span title={paths.join("\n")}>
+                  {paths.length === 0
+                    ? "Toute la version"
+                    : paths.length === 1
+                      ? paths[0]
+                      : `${paths.length} éléments choisis`}
+                </span>
+                <strong>{paths.length === 0 ? "Choisir des fichiers" : "Modifier"}</strong>
               </button>
+            </Section>
+            <Section title="3. Où les copier ?">
+              {canPutBack && (
+                <div className="options where">
+                  <label className={`option ${putting ? "" : "selected"}`}>
+                    <input type="radio" name="where" checked={!putting} disabled={busy} onChange={() => setInPlace(false)} />
+                    <span>
+                      <strong>Dans un nouveau dossier</strong>
+                      <span className="muted small">Pour regarder avant de remettre quoi que ce soit.</span>
+                    </span>
+                  </label>
+                  <label className={`option ${putting ? "selected" : ""}`}>
+                    <input type="radio" name="where" checked={putting} disabled={busy} onChange={() => setInPlace(true)} />
+                    <span>
+                      <strong>À leur emplacement d'origine</strong>
+                      <span className="muted small">
+                        Rien n'est remplacé : à côté d'un fichier qui a changé, la version récupérée porte sa date.
+                      </span>
+                    </span>
+                  </label>
+                </div>
+              )}
+              {!putting && (
+                <button className="target" disabled={busy} onClick={chooseTarget}>
+                  <span title={target}>{target || "Aucun dossier choisi"}</span>
+                  <strong>{target ? "Changer" : "Choisir"}</strong>
+                </button>
+              )}
               {selected && date && (
                 <dl className="facts">
                   <dt>Version</dt>
@@ -336,16 +417,26 @@ export default function Recover({
                     {selected.source.path}
                     {selected.source.host ? ` (${selected.source.host})` : ""}
                   </dd>
-                  <dt>Dossier créé</dt>
-                  <dd>
-                    {baseName(selected.source.path)} - {exportLabel(new Date(selected.startTime))}
-                  </dd>
+                  {!putting && (
+                    <>
+                      <dt>Dossier créé</dt>
+                      <dd>
+                        {baseName(selected.source.path)} - {exportLabel(new Date(selected.startTime))}
+                      </dd>
+                    </>
+                  )}
                   <dt>Tes fichiers</dt>
-                  <dd>Rien n'est modifié ni remplacé</dd>
+                  <dd>{putting ? "Rien n'est remplacé ni effacé" : "Rien n'est modifié ni remplacé"}</dd>
                 </dl>
               )}
-              <button className="primary" disabled={busy || !selected || !target} onClick={exportSelected}>
-                {busy ? "Récupération…" : "Récupérer cette version"}
+              <button className="primary" disabled={busy || !selected || (!putting && !target)} onClick={exportSelected}>
+                {busy
+                  ? "Récupération…"
+                  : putting
+                    ? paths.length > 1 ? `Remettre ${paths.length} éléments à leur place` : "Remettre 1 élément à sa place"
+                    : paths.length === 0
+                    ? "Récupérer cette version"
+                    : `Récupérer ${paths.length} élément${paths.length > 1 ? "s" : ""}`}
               </button>
             </Section>
             <ExportsList rev={rev} setNotice={setNotice} />
@@ -354,6 +445,20 @@ export default function Recover({
       )}
 
       {mode === "disk" && !loading && !error && !snaps && <ExportsList rev={rev} setNotice={setNotice} />}
+
+      {picking && selected && (
+        <FilePicker
+          rootName={baseName(selected.source.path)}
+          initial={paths}
+          load={browse}
+          search={search}
+          onClose={closePicker}
+          onDone={(chosen) => {
+            setChoice({ id: selected.id, paths: chosen });
+            setPicking(false);
+          }}
+        />
+      )}
 
       {copies.length > 0 && (
         <Section title="Copies de fichiers">
