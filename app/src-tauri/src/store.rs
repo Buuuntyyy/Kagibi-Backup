@@ -453,8 +453,31 @@ impl Store {
         valid_id(id).then(|| self.progress_file(id))
     }
 
+    /// Un passage coupé net (arrêt, redémarrage, plantage) n'a rien pu enregistrer : il est
+    /// noté comme un échec, pour qu'il se voie et alerte. Sans effet si un résultat a été
+    /// enregistré depuis son démarrage.
+    fn record_interrupted(&self, id: &str, started_at: u64) {
+        let previous = self.load_status(id);
+        if previous.as_ref().is_some_and(|s| s.at >= started_at) {
+            return;
+        }
+        let started = std::time::UNIX_EPOCH + std::time::Duration::from_secs(started_at);
+        let when = chrono::DateTime::<chrono::Local>::from(started).format("%d/%m à %H:%M");
+        let status = RunStatus {
+            at: started_at,
+            ok: false,
+            message: format!(
+                "Le passage commencé le {when} a été interrompu avant la fin (ordinateur éteint, \
+                 redémarré ou mis en veille). Relance-le."
+            ),
+            last_success: previous.and_then(|s| s.last_success),
+        };
+        let _ = self.save_status(id, &status);
+    }
+
     /// Le compteur de chaque plan en train de tourner, par identifiant. Un compteur resté
-    /// après un arrêt brutal (plus personne ne tient le verrou) est effacé.
+    /// après un arrêt brutal (plus personne ne tient le verrou) note le passage comme
+    /// interrompu, puis est effacé.
     pub fn running_progress(&self) -> std::collections::BTreeMap<String, Progress> {
         let mut all = std::collections::BTreeMap::new();
         let Ok(entries) = fs::read_dir(self.root.join("running")) else { return all };
@@ -471,6 +494,10 @@ impl Store {
                     }
                 }
                 Ok(Some(_lock)) => {
+                    let left = fs::read(entry.path()).ok();
+                    if let Some(p) = left.and_then(|b| serde_json::from_slice::<Progress>(&b).ok()) {
+                        self.record_interrupted(id, p.started_at);
+                    }
                     let _ = fs::remove_file(entry.path());
                 }
                 Err(_) => {}

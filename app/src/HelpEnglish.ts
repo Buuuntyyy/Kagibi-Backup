@@ -109,6 +109,14 @@ export const ENGLISH: Section[] = [
         ],
       },
       {
+        q: "My computer went to sleep during a backup",
+        a: [
+          "While a backup runs, the app asks Windows not to fall asleep on its own. This is not always enough: closing the lid, pressing the power button or a battery running too low still put the computer to sleep, and on battery Windows may override the request.",
+          "A run put to sleep resumes where it was when the computer wakes, sometimes days later: until then, the next runs of that backup do not start. A run cut by a shutdown or restart is interrupted: the backup is then reported as failed, with the date of the run, and you can start it again.",
+          "On a laptop, plug it in at the planned time, or choose a time when you use it.",
+        ],
+      },
+      {
         q: "“La planification a disparu du système” (the schedule is gone from the system): what should I do?",
         a: [
           "The task that starts this backup automatically was removed from the Windows Task Scheduler, by hand or by an antivirus. The backup no longer starts on its own, but nothing is lost.",

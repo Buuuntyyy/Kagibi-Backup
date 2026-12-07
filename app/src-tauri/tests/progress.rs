@@ -113,11 +113,28 @@ fn the_counter_exists_only_while_the_plan_runs() {
     tracker.total(4, 400);
     let shown = store.running_progress();
     assert_eq!((shown["job1"].files_total, shown["job1"].bytes_total), (4, 400));
-    // Arrêt brutal : le verrou est rendu mais le fichier reste ; il est ignoré et effacé.
+    // Arrêt brutal : le verrou est rendu mais le fichier reste ; le passage est noté comme
+    // interrompu, une seule fois, et la dernière réussite est gardée.
+    let before = app_lib::store::RunStatus { at: 5, ok: true, message: "ok".into(), last_success: Some(5) };
+    store.save_status("job1", &before).unwrap();
     std::mem::forget(tracker);
     drop(held);
     assert!(store.running_progress().is_empty());
     assert!(!store.progress_path("job1").unwrap().exists());
+    let status = store.load_status("job1").unwrap();
+    assert!(!status.ok && status.message.contains("interrompu"), "{}", status.message);
+    assert_eq!(status.last_success, Some(5));
+    assert!(status.at > 5);
+
+    // Résultat déjà enregistré après le démarrage (coupure juste à la fin) : rien à noter.
+    let held = store.lock_run("job1").unwrap().unwrap();
+    let tracker = Tracker::new(store.progress_path("job1"), true);
+    let done = app_lib::store::RunStatus { at: u64::MAX, ok: true, message: "fini".into(), last_success: None };
+    store.save_status("job1", &done).unwrap();
+    std::mem::forget(tracker);
+    drop(held);
+    store.running_progress();
+    assert_eq!(store.load_status("job1").unwrap().message, "fini");
 
     // Une exécution normale ne laisse rien derrière elle.
     let src = source(&root.0);

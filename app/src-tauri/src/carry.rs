@@ -12,6 +12,7 @@
 //! remplacé, et un export qui échoue est effacé. Le plan est verrouillé pendant l'export :
 //! une sauvegarde planifiée ne peut pas modifier ce qui est en train d'être copié.
 
+use crate::awake::KeepAwake;
 use crate::drives;
 use crate::engine::Kopia;
 use crate::export::{create_unique_subdir, sanitize};
@@ -113,6 +114,7 @@ pub fn carry(
     if path_is_inside(&target.to_string_lossy(), &job.repo_dir) {
         return Err("Choisis un dossier en dehors de la sauvegarde elle-même.".to_string());
     }
+    let _awake = KeepAwake::new(&format!("Kagibi Backup : export de « {} »", job.name));
     let parts = contents(job)?;
     let bytes: u64 = parts.iter().map(|p| mirror::scan(p).bytes).sum();
     if parts.is_empty() || bytes == 0 && job.kind == JobKind::Simple {

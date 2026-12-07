@@ -1,4 +1,5 @@
 pub mod alerts;
+pub mod awake;
 pub mod browse;
 pub mod carry;
 pub mod cloud;
@@ -125,6 +126,8 @@ async fn jobs_list() -> Result<Vec<JobView>, String> {
         let now = now_secs();
         let jobs = store.load_jobs()?;
         refresh_schedules_once(&jobs);
+        // Un passage coupé net depuis la dernière ouverture est noté avant d'afficher.
+        store.running_progress();
         Ok(jobs.into_iter().map(|j| view(&store, j, now)).collect())
     })
     .await

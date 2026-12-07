@@ -4,6 +4,7 @@
 //! (`app --run-job <id>`). Le résultat est toujours enregistré : c'est lui que l'interface
 //! affiche et que l'alerte de sauvegarde manquante utilise.
 
+use crate::awake::KeepAwake;
 use crate::engine::Kopia;
 use crate::exclusions;
 use crate::mirror;
@@ -292,6 +293,8 @@ pub fn run_job(store: &Store, kopia_bin: &Path, job: &Job, password: &str) -> Ru
         Ok(Some(lock)) => Some(lock),
         Err(_) => None,
     };
+    // Le PC ne s'endort pas de lui-même tant que le passage dure.
+    let _awake = KeepAwake::new(&format!("Kagibi Backup : « {} » en cours", job.name));
     // Déclaré après le verrou : le compteur disparaît avant que le verrou soit rendu.
     let detailed = store.load_settings().progress;
     let mut tracker = Tracker::new(store.progress_path(&job.id), detailed);

@@ -148,6 +148,14 @@ const FRENCH: Section[] = [
         ],
       },
       {
+        q: "Mon ordinateur s'est mis en veille pendant une sauvegarde",
+        a: [
+          "Tant qu'une sauvegarde tourne, l'application demande à Windows de ne pas s'endormir tout seul. Cela ne suffit pas toujours : fermer le capot, appuyer sur le bouton marche/arrêt ou une batterie trop faible endorment quand même l'ordinateur, et sur batterie Windows peut passer outre.",
+          "Mis en veille, un passage reprend là où il en était au réveil, parfois des jours plus tard : jusque-là, les passages suivants de cette sauvegarde ne se lancent pas. Éteint ou redémarré, il est interrompu : la sauvegarde est alors signalée en échec, avec la date du passage, et tu peux la relancer.",
+          "Sur un portable, mieux vaut le brancher à l'heure prévue, ou choisir une heure à laquelle tu t'en sers.",
+        ],
+      },
+      {
         q: "« La planification a disparu du système » : que faire ?",
         a: [
           "La tâche qui lance cette sauvegarde automatiquement a été retirée du Planificateur de tâches de Windows, à la main ou par un antivirus. La sauvegarde ne se lance plus toute seule, mais rien n'est perdu.",

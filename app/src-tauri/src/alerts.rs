@@ -177,6 +177,8 @@ pub fn check_and_notify(
 
 /// Vérification avec le vrai système : planification interrogée, notification affichée.
 pub fn check_now(store: &Store) -> Result<CheckReport, String> {
+    // Un passage coupé net n'a rien enregistré : le noter d'abord, pour qu'il alerte.
+    store.running_progress();
     check_and_notify(store, &scheduler::is_installed, &notify::send, now_secs())
 }
 
