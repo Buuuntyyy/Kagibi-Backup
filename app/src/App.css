@@ -1229,6 +1229,34 @@ button.back {
   border-top: 1px solid var(--line);
 }
 
+/* État des disques. */
+.rows > .health-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 0;
+}
+
+.health-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.health-head > span:first-child {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.health-verdict {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
 /* Où récupérer : au-dessus du choix du dossier. */
 .options.where {
   margin: 10px 0 8px;

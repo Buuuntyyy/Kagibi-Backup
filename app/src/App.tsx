@@ -9,6 +9,7 @@ import "./App.css";
 import Wizard from "./Wizard";
 import Recover from "./Recover";
 import Computer from "./Computer";
+import Disks from "./Disks";
 import Help from "./Help";
 import Overview from "./Overview";
 import JobPage from "./JobPage";
@@ -34,7 +35,7 @@ import {
 import { Dot } from "./parts";
 import { IconPlus, Logo } from "./icons";
 
-type View = "home" | "job" | "folders" | "recover" | "settings" | "help";
+type View = "home" | "job" | "folders" | "recover" | "disks" | "settings" | "help";
 
 interface UpdateInfo {
   version: string;
@@ -398,6 +399,7 @@ function App() {
           <IconPlus size={16} /> Nouvelle sauvegarde
         </button>
         <div className="nav-end">
+          {nav("disks", "Mes disques")}
           {nav("settings", "Réglages")}
           {nav("help", "Aide")}
         </div>
@@ -468,6 +470,8 @@ function App() {
         {shown === "recover" && jobs && (
           <Recover key={recovery.n} jobs={jobs} initialJobId={recovery.job} initialSnapshotId={recovery.snapshot} setNotice={setNotice} />
         )}
+
+        {shown === "disks" && <Disks />}
 
         {shown === "settings" && <Settings kopia={kopia} kopiaError={kopiaError} setNotice={setNotice} onCheckUpdate={checkUpdate} />}
 
