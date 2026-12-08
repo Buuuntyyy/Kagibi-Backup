@@ -133,16 +133,17 @@ export const ENGLISH: Section[] = [
       {
         q: "What does the “Mes disques” (My drives) page say?",
         a: [
-          "It shows what each connected drive says about its condition: “Bon” (Good), “À surveiller” (Keep an eye on it), “À remplacer” (Replace it) or “État non disponible” (Condition not available). A recent internal SSD also gives its temperature, wear and running hours.",
-          "Many external drives report nothing to Windows: “Condition not available” means neither good nor bad.",
-          "A “Good” drive can still fail without warning: only backups on another drive protect you. If a drive announces it is about to fail, you also get a notification.",
+          "It shows what each connected drive says about its condition: “Bon” (Good), “À surveiller” (Keep an eye on it), “À remplacer” (Replace it) or “État non disponible” (Condition not available). A recent internal SSD also gives its temperature, health and running hours.",
+          "Many external drives report nothing to Windows. The page then shows “Condition not available”.",
+          "If a drive announces a failure, you get a notification.",
+          "“Comprendre ces informations” (Understand this information), at the top of the page, explains each condition, reading and warning.",
         ],
       },
       {
         q: "What is the “Analyse détaillée” (Detailed analysis) for?",
         a: [
           "The “Analyser les disques” (Analyse the drives) button queries each drive more closely, including most external ones, and reports bad sectors, for example.",
-          "Windows asks for your permission every time, because only administrators may read this. If you refuse, nothing happens. The analysis changes nothing and never runs on its own.",
+          "Windows asks for your permission every time, because only administrators may read this. The analysis only runs when you ask for it.",
           "Some external enclosures do not answer, even to this analysis.",
         ],
       },

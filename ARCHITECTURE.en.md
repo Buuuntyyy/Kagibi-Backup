@@ -165,6 +165,7 @@ Exact counter, no time left. **Decision** (25/11/2026): a bar with a duration an
 ### health: drive condition (done, `health.rs`, `Disks.tsx`)
 
 - **No administrator rights** (07/12/2026): each drive is opened without access to its content, then queried (`IOCTL_STORAGE_QUERY_PROPERTY`, `IOCTL_STORAGE_PREDICT_FAILURE`). An NVMe drive gives its full health log; others, only their own prediction and sometimes their temperature. No answer: "unknown", never "good".
+- The “Comprendre ces informations” dialog (`DisksGuide.tsx`, French and English) repeats the thresholds of `health.rs` and `smart.rs`: change them together.
 - A notification (daily watch and end of backups) only for "replace".
 - Checked on the development PC's internal NVMe SSD. **Not checked**: a SATA drive, a USB drive, a drive that is actually failing (alert cases are tested on made-up logs).
 - **Detailed analysis on demand** (08/12/2026, `smart.rs`): the app restarts its own program as administrator (`--smart-report`, Windows permission each time, never in the background). That process runs only the `smartctl` shipped beside it and sends the answers back over a local connection protected by a token; it writes no file and receives no path or command.
