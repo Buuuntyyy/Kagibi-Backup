@@ -41,17 +41,44 @@ function facts(d: DiskHealth): string {
     .join(" · ");
 }
 
+// Sur un SSD récent, l'analyse confirme souvent ce qui était déjà affiché : sans ce compte
+// rendu, le clic semblerait n'avoir rien fait.
+function outcome(before: DiskHealth[], after: DiskHealth[]): string {
+  const news = after.some((a) => {
+    const b = before.find((d) => d.number === a.number);
+    return (
+      !b ||
+      a.verdict !== b.verdict ||
+      a.reasons.join() !== b.reasons.join() ||
+      (b.temperature === null && a.temperature !== null) ||
+      (b.hours === null && a.hours !== null)
+    );
+  });
+  const silent = after.filter((d) => d.analysed === false).length;
+  const time = new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  return [
+    `Analyse terminée à ${time}.`,
+    news ? "La liste ci-dessus a été complétée." : "Aucune information supplémentaire par rapport à l'affichage actuel.",
+    silent === 1 && "Un disque n'a pas répondu.",
+    silent > 1 && `${silent} disques n'ont pas répondu.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
 export default function Disks() {
   const [disks, setDisks] = useState<DiskHealth[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [analysing, setAnalysing] = useState(false);
   // Refus de l'autorisation ou échec : la liste déjà lue reste affichée.
   const [problem, setProblem] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
 
   const load = useCallback(() => {
     setDisks(null);
     setError(null);
     setProblem(null);
+    setDone(null);
     invoke<DiskHealth[]>("disks_health")
       .then((l) => setDisks(l ?? []))
       .catch((e) => {
@@ -65,8 +92,11 @@ export default function Disks() {
   async function analyse() {
     setAnalysing(true);
     setProblem(null);
+    setDone(null);
     try {
-      setDisks(await invoke<DiskHealth[]>("disks_analyse"));
+      const after = await invoke<DiskHealth[]>("disks_analyse");
+      setDone(outcome(disks ?? [], after));
+      setDisks(after);
     } catch (e) {
       setProblem(String(e));
     } finally {
@@ -139,6 +169,7 @@ export default function Disks() {
             </button>
           </p>
           {problem && <p className="text-bad empty">{problem}</p>}
+          {done && <p className="empty" role="status">{done}</p>}
         </Section>
       )}
     </>
