@@ -86,7 +86,7 @@ fn judge_nvme(disk: &mut DiskHealth, log: &[u8]) {
         disk.raise(Verdict::Watch, "Sa protection contre les coupures de courant est en défaut.");
     }
     if used >= 90 {
-        disk.raise(Verdict::Watch, format!("Il a consommé {used} % de son endurance prévue."));
+        disk.raise(Verdict::Watch, format!("Sa santé est faible ({} % restants).", 100u8.saturating_sub(used)));
     }
     let errors = counter(log, 160);
     if errors > 0 {
