@@ -8,24 +8,10 @@
 
 import { useMemo, useState } from "react";
 import { ENGLISH } from "./HelpEnglish";
+import { LanguageSwitch, useLanguage, type Lang } from "./language";
 
 type Item = { q: string; a: string[] };
 export type Section = { title: string; items: Item[] };
-type Lang = "fr" | "en";
-
-const LANG_KEY = "help-language";
-
-/** La langue choisie la dernière fois, sinon celle de Windows (français par défaut). */
-function initialLang(): Lang {
-  try {
-    const saved = localStorage.getItem(LANG_KEY);
-    if (saved === "fr" || saved === "en") return saved;
-  } catch {
-    // Stockage indisponible : la langue du système.
-  }
-  return navigator.language && !navigator.language.toLowerCase().startsWith("fr") ? "en" : "fr";
-}
-
 const WORDS = {
   fr: {
     title: "Aide",
@@ -172,16 +158,17 @@ const FRENCH: Section[] = [
       {
         q: "Que dit la page « Mes disques » ?",
         a: [
-          "Elle montre ce que chaque disque branché dit de son état : « Bon », « À surveiller », « À remplacer » ou « État non disponible ». Un SSD interne récent donne aussi sa température, son usure et ses heures de fonctionnement.",
-          "Beaucoup de disques externes ne communiquent rien à Windows : « État non disponible » ne veut dire ni bon ni mauvais.",
-          "Un disque « Bon » peut quand même tomber en panne sans prévenir : seules des sauvegardes sur un autre disque te protègent. Si un disque annonce qu'il va lâcher, tu reçois aussi une notification.",
+          "Elle montre ce que chaque disque branché dit de son état : « Bon », « À surveiller », « À remplacer » ou « État non disponible ». Un SSD interne récent donne aussi sa température, sa santé et ses heures de fonctionnement.",
+          "Beaucoup de disques externes ne communiquent rien à Windows. La page affiche alors « État non disponible ».",
+          "Si un disque annonce une panne, tu reçois une notification.",
+          "« Comprendre ces informations », en haut de la page, explique chaque état, chaque mesure et chaque alerte.",
         ],
       },
       {
         q: "À quoi sert l'« Analyse détaillée » ?",
         a: [
           "Le bouton « Analyser les disques » interroge chaque disque de plus près, y compris la plupart des disques externes, et signale par exemple les secteurs défectueux.",
-          "Windows te demande une autorisation à chaque fois, car cette lecture est réservée aux administrateurs. Si tu refuses, rien ne se passe. L'analyse ne modifie rien et ne tourne jamais toute seule.",
+          "Windows te demande une autorisation à chaque fois, car cette lecture est réservée aux administrateurs. L'analyse se lance uniquement à ta demande.",
           "Certains boîtiers externes ne répondent pas, même à cette analyse.",
         ],
       },
@@ -378,7 +365,7 @@ function Answer({ lines }: { lines: string[] }) {
 }
 
 export default function Help() {
-  const [lang, setLang] = useState<Lang>(initialLang);
+  const [lang, setLang] = useLanguage();
   const [query, setQuery] = useState("");
   // Questions ouvertes à la main : retrouvées telles quelles quand la recherche est effacée.
   const [opened, setOpened] = useState<Set<string>>(new Set());
@@ -402,11 +389,6 @@ export default function Help() {
   function choose(next: Lang) {
     setLang(next);
     setOpened(new Set());
-    try {
-      localStorage.setItem(LANG_KEY, next);
-    } catch {
-      // Choix valable pour cette ouverture seulement.
-    }
   }
 
   const searching = words.length > 0;
@@ -415,13 +397,7 @@ export default function Help() {
     <div lang={lang}>
       <header className="page-head">
         <h1>{t.title}</h1>
-        <div className="segmented" role="group" aria-label={t.language}>
-          {(["fr", "en"] as Lang[]).map((l) => (
-            <button key={l} lang={l} aria-pressed={lang === l} onClick={() => choose(l)}>
-              {l === "fr" ? "Français" : "English"}
-            </button>
-          ))}
-        </div>
+        <LanguageSwitch lang={lang} choose={choose} label={t.language} />
       </header>
       {t.note && <p className="muted help-note">{t.note}</p>}
       <div className="help-search">

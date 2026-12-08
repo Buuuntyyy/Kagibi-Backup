@@ -4,6 +4,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import DisksGuide from "./DisksGuide";
 import { formatSize } from "./lib";
 import { Dot, Section } from "./parts";
 
@@ -33,7 +34,8 @@ const BUS = { nvme: "SSD interne (NVMe)", sata: "Disque interne (SATA)", usb: "D
 function facts(d: DiskHealth): string {
   return [
     d.temperature !== null && `${d.temperature} °C`,
-    d.wear !== null && `usure ${d.wear} %`,
+    // Le disque compte ce qu'il a consommé, parfois plus de 100 % : on affiche ce qui reste.
+    d.wear !== null && `santé ${Math.max(0, 100 - d.wear)} %`,
     d.hours !== null && `${d.hours.toLocaleString("fr-FR")} heures de fonctionnement`,
     d.written !== null && `${formatSize(d.written)} écrits`,
   ]
@@ -73,6 +75,8 @@ export default function Disks() {
   // Refus de l'autorisation ou échec : la liste déjà lue reste affichée.
   const [problem, setProblem] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  const [guide, setGuide] = useState(false);
+  const closeGuide = useCallback(() => setGuide(false), []);
 
   const load = useCallback(() => {
     setDisks(null);
@@ -108,10 +112,12 @@ export default function Disks() {
 
   return (
     <>
+      {guide && <DisksGuide onClose={closeGuide} />}
       <header className="page-head">
         <div>
           <h1>Mes disques</h1>
-          <p className="sub">Ce que chaque disque dit de son état. Un disque « Bon » peut quand même tomber en panne.</p>
+          <p className="sub">État de santé des disques branchés à cet ordinateur.</p>
+          <button className="link guide-link" onClick={() => setGuide(true)}>Comprendre ces informations</button>
         </div>
         <button onClick={load} disabled={disks === null || analysing}>Actualiser</button>
       </header>
@@ -161,7 +167,7 @@ export default function Disks() {
         <Section title="Analyse détaillée">
           <p className="muted empty">
             Interroge chaque disque de plus près, y compris la plupart des disques externes. Windows te demande
-            l'autorisation à chaque fois ; l'analyse ne modifie rien et ne tourne jamais toute seule.
+            l'autorisation à chaque fois.
           </p>
           <p className="empty">
             <button onClick={analyse} disabled={analysing}>

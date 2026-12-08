@@ -1237,6 +1237,22 @@ button.back {
   padding: 12px 0;
 }
 
+.guide .health-row p {
+  max-width: 72ch;
+}
+
+.guide-intro {
+  margin-bottom: 12px;
+}
+
+.guide .segmented {
+  margin-bottom: 18px;
+}
+
+button.guide-link {
+  padding-left: 0;
+}
+
 .health-head {
   display: flex;
   align-items: baseline;
