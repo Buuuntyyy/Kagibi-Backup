@@ -16,5 +16,5 @@ Thumbs.db
 # rester dans le projet (seule la clé publique, app/src-tauri/updater-key.pub, l'est).
 *.key
 
-# Kopia embarqué : récupéré par scripts/fetch-kopia.ps1 (50 Mo, non versionné)
+# Programmes embarqués, non versionnés : scripts/fetch-kopia.ps1 et fetch-smartctl.ps1
 /app/src-tauri/binaries/

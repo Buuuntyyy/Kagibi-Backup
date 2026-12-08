@@ -4,6 +4,10 @@
 fn main() {
     // Lancé par la tâche planifiée du système : exécute un plan sans ouvrir de fenêtre.
     let args: Vec<String> = std::env::args().collect();
+    // Relancé en administrateur par la fenêtre : analyse des disques, puis s'arrête.
+    if let Some(i) = args.iter().position(|a| a == app_lib::smart::REPORT_ARG) {
+        std::process::exit(app_lib::smart::run_cli(&args[i + 1..]));
+    }
     // Lancé par la tâche de surveillance : prévient si des plans ont un problème.
     if args.iter().any(|a| a == "--check-alerts") {
         std::process::exit(app_lib::alerts::run_check_cli());

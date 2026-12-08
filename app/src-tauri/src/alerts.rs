@@ -6,6 +6,7 @@
 //! rallumage si l'heure a été manquée), pour les cas où plus rien ne s'exécute : tâche
 //! supprimée, ordinateur éteint depuis des jours, disque jamais rebranché…
 
+use crate::health::{DiskHealth, Verdict};
 use crate::notify;
 use crate::scheduler;
 use crate::store::{now_secs, overdue_message, Job, RunStatus, Store};
@@ -28,6 +29,8 @@ pub enum AlertKind {
     Failed,
     /// La planification a disparu du système.
     Unscheduled,
+    /// Un disque annonce qu'il va lâcher.
+    Disk,
 }
 
 impl AlertKind {
@@ -36,6 +39,7 @@ impl AlertKind {
             AlertKind::Overdue => "overdue",
             AlertKind::Failed => "failed",
             AlertKind::Unscheduled => "unscheduled",
+            AlertKind::Disk => "disk",
         }
     }
 }
@@ -103,6 +107,28 @@ pub fn evaluate(
     alerts
 }
 
+/// Une alerte par disque à remplacer. Un disque seulement « à surveiller » se voit dans
+/// l'application, sans notification chaque jour.
+pub fn disk_alerts(disks: &[DiskHealth]) -> Vec<Alert> {
+    disks
+        .iter()
+        .filter(|d| d.verdict == Verdict::Replace)
+        .map(|d| {
+            let name = if d.letters.is_empty() {
+                d.model.clone()
+            } else {
+                format!("{} ({})", d.model, d.letters.join(", "))
+            };
+            Alert {
+                job_id: format!("disk-{}", d.model),
+                job_name: name,
+                kind: AlertKind::Disk,
+                message: format!("{} Mets tes fichiers à l'abri et remplace-le.", d.reasons.join(" ")),
+            }
+        })
+        .collect()
+}
+
 #[derive(Debug, Default)]
 pub struct CheckReport {
     /// Alertes en cours (notifiées ou non).
@@ -120,8 +146,20 @@ pub fn check_and_notify(
     notifier: &dyn Fn(&str, &str) -> Result<(), String>,
     now: u64,
 ) -> Result<CheckReport, String> {
+    check_with(store, scheduled, notifier, now, Vec::new())
+}
+
+/// Comme [`check_and_notify`], avec en plus des alertes qui ne viennent pas des plans.
+fn check_with(
+    store: &Store,
+    scheduled: &dyn Fn(&str) -> bool,
+    notifier: &dyn Fn(&str, &str) -> Result<(), String>,
+    now: u64,
+    others: Vec<Alert>,
+) -> Result<CheckReport, String> {
     let jobs = store.load_jobs()?;
-    let alerts = evaluate(&jobs, &|id| store.load_status(id), scheduled, now);
+    let mut alerts = evaluate(&jobs, &|id| store.load_status(id), scheduled, now);
+    alerts.extend(others);
     let log = store.load_alert_log();
     let mut report = CheckReport { active: alerts.len(), ..Default::default() };
 
@@ -150,8 +188,13 @@ pub fn check_and_notify(
         };
         if due.len() > MAX_SEPARATE_TOASTS {
             let names: Vec<&str> = due.iter().map(|a| a.job_name.as_str()).collect();
+            let what = if due.iter().any(|a| a.kind == AlertKind::Disk) {
+                "problèmes à voir"
+            } else {
+                "sauvegardes ont un problème"
+            };
             let body = format!(
-                "{} sauvegardes ont un problème : {}. Ouvre l'application pour les détails.",
+                "{} {what} : {}. Ouvre l'application pour les détails.",
                 due.len(),
                 names.join(", ")
             );
@@ -179,7 +222,8 @@ pub fn check_and_notify(
 pub fn check_now(store: &Store) -> Result<CheckReport, String> {
     // Un passage coupé net n'a rien enregistré : le noter d'abord, pour qu'il alerte.
     store.running_progress();
-    check_and_notify(store, &scheduler::is_installed, &notify::send, now_secs())
+    let disks = disk_alerts(&crate::health::list());
+    check_with(store, &scheduler::is_installed, &notify::send, now_secs(), disks)
 }
 
 /// Point d'entrée de `app --check-alerts` (sans fenêtre). Code de sortie : 0, ou 1 si une

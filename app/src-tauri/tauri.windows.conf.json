@@ -1,0 +1,9 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "externalBin": ["binaries/kopia", "binaries/smartctl"],
+    "resources": {
+      "licenses/smartmontools-COPYING.txt": "licenses/smartmontools-COPYING.txt"
+    }
+  }
+}

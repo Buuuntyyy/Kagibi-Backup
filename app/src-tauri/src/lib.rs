@@ -11,6 +11,7 @@ pub mod edit;
 pub mod engine;
 pub mod exclusions;
 pub mod export;
+pub mod health;
 pub mod mirror;
 pub mod notify;
 pub mod progress;
@@ -18,6 +19,7 @@ pub mod putback;
 pub mod runner;
 pub mod scheduler;
 pub mod secrets;
+pub mod smart;
 pub mod store;
 pub mod title_bar;
 pub mod updates;
@@ -776,6 +778,18 @@ async fn is_backup_folder(path: String) -> Result<bool, String> {
     .await
 }
 
+/// État des disques branchés, lu sans droits particuliers.
+#[tauri::command]
+async fn disks_health() -> Result<Vec<health::DiskHealth>, String> {
+    blocking(|| Ok(health::list())).await
+}
+
+/// Analyse détaillée des disques : Windows demande l'autorisation d'abord.
+#[tauri::command]
+async fn disks_analyse() -> Result<Vec<health::DiskHealth>, String> {
+    blocking(smart::analyse).await
+}
+
 /// Les versions d'une copie de fichiers, de la plus récente à la plus ancienne.
 #[tauri::command]
 async fn copy_versions(job_id: String) -> Result<Vec<mirror::VersionInfo>, String> {
@@ -1037,6 +1051,8 @@ pub fn run() {
             library_browse,
             job_search,
             library_search,
+            disks_health,
+            disks_analyse,
             job_put_back,
             sources_size,
             is_backup_folder,

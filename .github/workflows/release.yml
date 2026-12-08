@@ -44,6 +44,10 @@ jobs:
         shell: pwsh
         run: powershell -ExecutionPolicy Bypass -File scripts/fetch-kopia.ps1
 
+      - name: smartctl embarqué (sommes de contrôle vérifiées)
+        shell: pwsh
+        run: powershell -ExecutionPolicy Bypass -File scripts/fetch-smartctl.ps1
+
       - name: Dépendances de l'interface
         working-directory: app
         run: npm ci
