@@ -29,6 +29,18 @@ Le script télécharge la version officielle fixée dans le script, **vérifie s
 téléchargée, sans réseau. Pour changer de version : modifier la version et la somme de
 contrôle dans le script (la somme est publiée dans `checksums.txt` de la version Kopia).
 
+`smartctl` (smartmontools, pour l'analyse détaillée des disques) est embarqué de la même façon
+et lui aussi nécessaire avant la première compilation sous Windows :
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\fetch-smartctl.ps1
+```
+
+Ce script a besoin de [7-Zip](https://www.7-zip.org). smartmontools ne publie qu'un installeur
+pour Windows : le script ne le **lance jamais**, il vérifie sa somme SHA-256 et en extrait
+seulement `smartctl.exe`, dont la somme est vérifiée aussi. Option `-SetupPath <installeur>`
+pour partir d'un fichier déjà téléchargé.
+
 ## Développer
 
 ```powershell

@@ -162,6 +162,15 @@ Exact counter, no time left. **Decision** (25/11/2026): a bar with a duration an
 - **Online**: Backblaze B2 / S3 / SFTP first; Google Drive, OneDrive, Dropbox through rclone next.
 - The hardest point for the experience: connecting a cloud account without the user seeing a single technical word.
 
+### health: drive condition (done, `health.rs`, `Disks.tsx`)
+
+- **No administrator rights** (07/12/2026): each drive is opened without access to its content, then queried (`IOCTL_STORAGE_QUERY_PROPERTY`, `IOCTL_STORAGE_PREDICT_FAILURE`). An NVMe drive gives its full health log; others, only their own prediction and sometimes their temperature. No answer: "unknown", never "good".
+- A notification (daily watch and end of backups) only for "replace".
+- Checked on the development PC's internal NVMe SSD. **Not checked**: a SATA drive, a USB drive, a drive that is actually failing (alert cases are tested on made-up logs).
+- **Detailed analysis on demand** (08/12/2026, `smart.rs`): the app restarts its own program as administrator (`--smart-report`, Windows permission each time, never in the background). That process runs only the `smartctl` shipped beside it and sends the answers back over a local connection protected by a token; it writes no file and receives no path or command.
+- `smartctl` 7.5 (GPL, a separate program) is fetched by `scripts/fetch-smartctl.ps1`, checksums verified. It is **not signed**: an antivirus may distrust it. Bundling CrystalDiskInfo was ruled out: administrator rights, and a windowed application.
+- **Not checked** for the analysis: the real permission prompt (tested without elevation) and the release installer that contains `smartctl`.
+
 ### secrets
 - Repository password stored in the OS keychain (Windows Credential Manager, macOS Keychain).
 - **Recovery key** to print or save at creation. Lost password = lost data: the interface must say so clearly.

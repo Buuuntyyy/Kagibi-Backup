@@ -159,6 +159,15 @@ Compteur exact, sans temps restant. **Décision** (25/11/2026) : une barre avec 
 - **En ligne** : Backblaze B2 / S3 / SFTP en premier ; Google Drive, OneDrive, Dropbox via rclone ensuite.
 - Le point le plus difficile côté expérience : connecter un compte cloud sans que l'utilisateur voie un seul mot technique.
 
+### health : état des disques (fait, `health.rs`, `Disks.tsx`)
+
+- **Sans droits administrateur** (07/12/2026) : chaque disque est ouvert sans accès à son contenu, puis interrogé (`IOCTL_STORAGE_QUERY_PROPERTY`, `IOCTL_STORAGE_PREDICT_FAILURE`). Un NVMe donne son journal de santé complet ; les autres, leur seul pronostic et parfois leur température. Sans réponse : « inconnu », jamais « bon ».
+- Une notification (surveillance quotidienne et fins de sauvegarde) seulement pour « à remplacer ».
+- Vérifié sur le SSD NVMe interne du PC de développement. **Non vérifié** : disque SATA, disque USB, disque réellement défaillant (les cas d'alerte sont testés sur des journaux fabriqués).
+- **Analyse détaillée à la demande** (08/12/2026, `smart.rs`) : l'application relance son propre programme en administrateur (`--smart-report`, autorisation de Windows à chaque fois, jamais en arrière-plan). Celui-ci lance le seul `smartctl` livré à côté de lui et renvoie les réponses par une connexion locale protégée par un jeton ; il n'écrit aucun fichier et ne reçoit ni chemin ni commande.
+- `smartctl` 7.5 (GPL, programme séparé) est récupéré par `scripts/fetch-smartctl.ps1`, sommes vérifiées. Il n'est **pas signé** : un antivirus peut s'en méfier. Empaqueter CrystalDiskInfo a été écarté : droits administrateur et application à fenêtre.
+- **Non vérifié** pour l'analyse : la demande d'autorisation réelle (testée sans élévation) et l'installeur de publication qui contient `smartctl`.
+
 ### secrets
 - Mot de passe du dépôt stocké dans le trousseau de l'OS (Gestionnaire d'identifiants Windows, Trousseau macOS).
 - **Clé de récupération** à imprimer ou enregistrer à la création. Mot de passe perdu = données perdues : l'interface doit le dire clairement.

@@ -167,6 +167,27 @@ const FRENCH: Section[] = [
     ],
   },
   {
+    title: "Mes disques",
+    items: [
+      {
+        q: "Que dit la page « Mes disques » ?",
+        a: [
+          "Elle montre ce que chaque disque branché dit de son état : « Bon », « À surveiller », « À remplacer » ou « État non disponible ». Un SSD interne récent donne aussi sa température, son usure et ses heures de fonctionnement.",
+          "Beaucoup de disques externes ne communiquent rien à Windows : « État non disponible » ne veut dire ni bon ni mauvais.",
+          "Un disque « Bon » peut quand même tomber en panne sans prévenir : seules des sauvegardes sur un autre disque te protègent. Si un disque annonce qu'il va lâcher, tu reçois aussi une notification.",
+        ],
+      },
+      {
+        q: "À quoi sert l'« Analyse détaillée » ?",
+        a: [
+          "Le bouton « Analyser les disques » interroge chaque disque de plus près, y compris la plupart des disques externes, et signale par exemple les secteurs défectueux.",
+          "Windows te demande une autorisation à chaque fois, car cette lecture est réservée aux administrateurs. Si tu refuses, rien ne se passe. L'analyse ne modifie rien et ne tourne jamais toute seule.",
+          "Certains boîtiers externes ne répondent pas, même à cette analyse.",
+        ],
+      },
+    ],
+  },
+  {
     title: "Récupérer mes fichiers",
     items: [
       {

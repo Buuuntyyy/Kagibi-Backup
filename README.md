@@ -28,6 +28,18 @@ Option `-ZipPath <archive>` starts from an archive already downloaded, without n
 change versions: edit the version and the checksum in the script (the checksum is published
 in `checksums.txt` of the Kopia release).
 
+`smartctl` (smartmontools, used for the detailed drive analysis) is bundled the same way and
+is also needed before the first build on Windows:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\fetch-smartctl.ps1
+```
+
+This script needs [7-Zip](https://www.7-zip.org). smartmontools only publishes an installer for
+Windows: the script **never runs it**, it checks its SHA-256 sum and extracts `smartctl.exe`
+alone, whose sum is checked too. Option `-SetupPath <installer>` starts from a file already
+downloaded.
+
 ## Developing
 
 ```powershell
