@@ -81,7 +81,7 @@ fn browse_a_version_and_recover_chosen_items() {
         .iter()
         .map(|s| s.to_string())
         .collect();
-    let report = put_back(&kopia, &top, &wanted, &src, "2026-12-07 12h00", pw).unwrap();
+    let report = put_back(&kopia, &top, &wanted, &src, "2026-12-07 12h00", pw, false).unwrap();
     assert_eq!((report.restored, report.unchanged, report.beside.len()), (1, 1, 1));
     assert_eq!(fs::read_to_string(src.join("Été 2025").join("note à moi.txt")).unwrap(), "soleil");
     assert_eq!(fs::read_to_string(src.join("-liste [1].txt")).unwrap(), "liste du jour");
@@ -90,17 +90,22 @@ fn browse_a_version_and_recover_chosen_items() {
         "courses"
     );
     // Aucun dossier temporaire ne reste, même quand un élément est introuvable.
-    assert!(put_back(&kopia, &top, &["absent.txt".to_string()], &src, "x", pw).is_err());
-    assert!(put_back(&kopia, &top, &[], &src, "x", pw).is_err());
+    assert!(put_back(&kopia, &top, &["absent.txt".to_string()], &src, "x", pw, false).is_err());
+    // Toute la version : ce qui manque revient, le reste n'est pas touché.
+    let whole = put_back(&kopia, &top, &[], &src, "x", pw, false).unwrap();
+    assert_eq!(whole.replaced, 0);
+    assert!(whole.unchanged > 0);
+    assert_eq!(fs::read_to_string(src.join("autre.txt")).unwrap(), "pas choisi");
+    assert_eq!(fs::read_to_string(src.join("-liste [1].txt")).unwrap(), "liste du jour");
     let leftover = fs::read_dir(&src)
         .unwrap()
         .any(|e| e.unwrap().file_name().to_string_lossy().starts_with(".kagibi-recuperation"));
     assert!(!leftover);
     // Tout le dossier d'origine disparu : il est recréé. Disque absent : refus.
     fs::remove_dir_all(&src).unwrap();
-    assert_eq!(put_back(&kopia, &top, &wanted, &src, "x", pw).unwrap().restored, 3);
+    assert_eq!(put_back(&kopia, &top, &wanted, &src, "x", pw, false).unwrap().restored, 3);
     let nowhere = root.join("pas-la").join("Documents");
-    assert!(put_back(&kopia, &top, &wanted, &nowhere, "x", pw).is_err());
+    assert!(put_back(&kopia, &top, &wanted, &nowhere, "x", pw, false).is_err());
     assert!(!nowhere.exists());
 
     // Un élément introuvable : aucun dossier à moitié rempli ne reste.

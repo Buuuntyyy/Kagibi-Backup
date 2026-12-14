@@ -500,6 +500,7 @@ async fn job_put_back(
     snapshot_id: String,
     label: String,
     paths: Vec<String>,
+    replace: bool,
 ) -> Result<putback::PutBack, String> {
     blocking(move || {
         let (version, _) = Version::of_plan(&job_id, &snapshot_id)?;
@@ -514,6 +515,7 @@ async fn job_put_back(
             Path::new(&version.snapshot.source.path),
             &label,
             &version.password,
+            replace,
         )
     })
     .await

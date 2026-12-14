@@ -1,7 +1,8 @@
-//! Remettre des éléments d'une version à leur emplacement d'origine, **sans jamais rien
-//! remplacer** : ce qui manque retrouve sa place, un fichier identique n'est pas touché, et
-//! un fichier qui a changé depuis est gardé, la version récupérée posée à côté de lui sous
-//! un autre nom.
+//! Remettre une version, ou des éléments choisis, à l'emplacement d'origine : ce qui manque
+//! retrouve sa place et un fichier identique n'est pas touché. Un fichier qui a changé
+//! depuis est gardé, la version récupérée posée à côté de lui sous un autre nom, sauf si
+//! le remplacement est demandé : le fichier actuel part alors **à la Corbeille**, jamais
+//! détruit. Là où il n'y a pas de Corbeille, les deux sont gardés.
 //!
 //! Les éléments sont d'abord extraits dans un dossier temporaire à l'intérieur du dossier
 //! d'origine (même disque), puis rangés un à un. Une extraction ratée ne touche donc à rien.
@@ -24,14 +25,21 @@ pub struct PutBack {
     pub restored: u64,
     /// Fichiers déjà là, identiques.
     pub unchanged: u64,
+    /// Fichiers qui avaient changé, remplacés ; leur version d'avant est à la Corbeille.
+    pub replaced: u64,
     /// Chemins des copies posées à côté d'un élément qui avait changé.
     pub beside: Vec<String>,
     /// Un des éléments écrits, pour le montrer dans l'Explorateur.
     pub shown: Option<String>,
 }
 
-/// Remet les éléments `paths` d'une version (racine `object`) dans `origin`. `label` : date
-/// de la version, pour nommer les copies posées à côté.
+/// Retire un fichier de sa place en le gardant récupérable.
+type Discard<'a> = &'a dyn Fn(&Path) -> Result<(), String>;
+
+/// Remet les éléments `paths` d'une version (racine `object`), ou toute la version si la
+/// liste est vide, dans `origin`. `label` : date
+/// de la version, pour nommer les copies posées à côté. `replace` : remplacer les fichiers
+/// qui ont changé.
 pub fn put_back(
     kopia: &Kopia,
     object: &str,
@@ -39,15 +47,21 @@ pub fn put_back(
     origin: &Path,
     label: &str,
     password: &str,
+    replace: bool,
 ) -> Result<PutBack, String> {
-    if paths.is_empty() {
-        return Err("Choisis d'abord les fichiers à remettre à leur place.".to_string());
-    }
     ensure_origin(origin)?;
     let staging = create_unique_subdir(origin, STAGING)?;
     let mut report = PutBack::default();
-    let done = restore_items(kopia, object, paths, &staging, password)
-        .and_then(|()| merge(&staging, origin, &sanitize(label), &mut report));
+    let extracted = if paths.is_empty() {
+        kopia.restore(object, &staging, password)
+    } else {
+        restore_items(kopia, object, paths, &staging, password)
+    };
+    let done = extracted
+        .and_then(|()| {
+            let discard: Option<Discard> = if replace { Some(&recycle) } else { None };
+            merge(&staging, origin, &sanitize(label), discard, &mut report)
+        });
     // Créé par nous, et ne contient plus que des doubles de ce qui a été rangé.
     let _ = fs::remove_dir_all(&staging);
     done.map(|()| report)
@@ -134,8 +148,56 @@ fn place(from: &Path, to: &Path, meta: &Metadata) -> io::Result<()> {
     }
 }
 
-/// Range le contenu de `staged` dans `folder`, sans rien remplacer.
-fn merge(staged: &Path, folder: &Path, label: &str, report: &mut PutBack) -> Result<(), String> {
+/// Envoie un fichier à la Corbeille. Refuse là où Windows le détruirait à la place : clé,
+/// disque amovible ou réseau.
+#[cfg(windows)]
+fn recycle(path: &Path) -> Result<(), String> {
+    use windows_sys::Win32::Storage::FileSystem::GetDriveTypeW;
+    use windows_sys::Win32::UI::Shell::{
+        SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT,
+        FOF_WANTNUKEWARNING, FO_DELETE, SHFILEOPSTRUCTW,
+    };
+    const FIXED: u32 = 3;
+
+    let refused = || format!("« {} » ne peut pas aller à la Corbeille.", path.display());
+    let text = path.to_str().ok_or_else(refused)?;
+    let root: Vec<u16> = match text.as_bytes() {
+        [letter, b':', b'\\', ..] if letter.is_ascii_alphabetic() => {
+            format!("{}:\\\0", *letter as char).encode_utf16().collect()
+        }
+        _ => return Err(refused()),
+    };
+    // SAFETY : chaîne terminée par zéro.
+    if unsafe { GetDriveTypeW(root.as_ptr()) } != FIXED {
+        return Err(refused());
+    }
+    // Liste de chemins : chacun terminé par zéro, puis un zéro de plus.
+    let from: Vec<u16> = text.encode_utf16().chain([0, 0]).collect();
+    // SAFETY : structure remise à zéro, `from` vivante pendant l'appel.
+    let mut operation: SHFILEOPSTRUCTW = unsafe { std::mem::zeroed() };
+    operation.wFunc = FO_DELETE;
+    operation.pFrom = from.as_ptr();
+    // Si Windows devait tout de même détruire le fichier, il le demande d'abord.
+    operation.fFlags =
+        (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT | FOF_WANTNUKEWARNING) as u16;
+    // SAFETY : `operation` est initialisée ci-dessus.
+    let failed = unsafe { SHFileOperationW(&mut operation) } != 0 || operation.fAnyOperationsAborted != 0;
+    if failed || path.exists() { Err(refused()) } else { Ok(()) }
+}
+
+#[cfg(not(windows))]
+fn recycle(path: &Path) -> Result<(), String> {
+    Err(format!("« {} » ne peut pas aller à la Corbeille.", path.display()))
+}
+
+/// Range le contenu de `staged` dans `folder`. Sans `discard`, rien n'est remplacé.
+fn merge(
+    staged: &Path,
+    folder: &Path,
+    label: &str,
+    discard: Option<Discard>,
+    report: &mut PutBack,
+) -> Result<(), String> {
     let unreadable = |e: io::Error| format!("Récupération interrompue : {e}");
     for entry in fs::read_dir(staged).map_err(unreadable)? {
         let entry = entry.map_err(unreadable)?;
@@ -144,14 +206,22 @@ fn merge(staged: &Path, folder: &Path, label: &str, report: &mut PutBack) -> Res
         let is_folder = meta.is_dir();
         let mut target = folder.join(&name);
         let mut n = 0;
+        let mut replaced = false;
         // Premier emplacement qui convient : libre, ou déjà occupé par la même chose.
         loop {
             let Some(there) = occupant(&target)? else { break };
             if is_folder && there.is_dir() {
                 break;
             }
-            if meta.is_file() && there.is_file() && same_content(&from, &target).map_err(unreadable)? {
-                break;
+            if meta.is_file() && there.is_file() {
+                if same_content(&from, &target).map_err(unreadable)? {
+                    break;
+                }
+                // Seulement le fichier du même nom, jamais une copie posée à côté ni un dossier.
+                if n == 0 && discard.is_some_and(|discard| discard(&target).is_ok()) {
+                    replaced = true;
+                    break;
+                }
             }
             n += 1;
             if n > 999 {
@@ -164,12 +234,14 @@ fn merge(staged: &Path, folder: &Path, label: &str, report: &mut PutBack) -> Res
             if free {
                 fs::create_dir(&target).map_err(unreadable)?;
             }
-            merge(&from, &target, label, report)?;
+            merge(&from, &target, label, discard, report)?;
             free
         } else if free {
             place(&from, &target, &meta)
                 .map_err(|e| format!("Impossible d'écrire « {} » : {e}", target.display()))?;
-            if n == 0 {
+            if replaced {
+                report.replaced += 1;
+            } else if n == 0 {
                 report.restored += 1;
             }
             true
@@ -223,7 +295,7 @@ mod tests {
         write(&home, "bloque", "fichier");
 
         let mut report = PutBack::default();
-        merge(&staged, &home, "L", &mut report).unwrap();
+        merge(&staged, &home, "L", None, &mut report).unwrap();
         let read = |file: &str| fs::read_to_string(home.join(file)).unwrap();
         assert_eq!(read("perdu.txt"), "perdu");
         assert_eq!(read("dossier/a.txt"), "a");
@@ -238,9 +310,56 @@ mod tests {
         let again = root.join("temp2");
         write(&again, "change.txt", "ancien");
         let mut report = PutBack::default();
-        merge(&again, &home, "L", &mut report).unwrap();
+        merge(&again, &home, "L", None, &mut report).unwrap();
         assert_eq!((report.restored, report.unchanged, report.beside.len()), (0, 1, 0));
         assert!(!home.join("change (version du L, 2).txt").exists());
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn replacing_keeps_the_old_file_aside() {
+        let root = std::env::temp_dir().join(format!("backup-replace-{}", crate::store::new_job_id()));
+        let (staged, home, bin) = (root.join("temp"), root.join("origine"), root.join("corbeille"));
+        for dir in [&staged, &home, &bin] {
+            fs::create_dir_all(dir).unwrap();
+        }
+        for (dir, file, text) in [
+            (&staged, "change.txt", "ancien"),
+            (&staged, "refus.txt", "ancien"),
+            (&staged, "pareil.txt", "pareil"),
+            (&home, "change.txt", "recent"),
+            (&home, "refus.txt", "recent"),
+            (&home, "pareil.txt", "pareil"),
+        ] {
+            fs::write(dir.join(file), text).unwrap();
+        }
+        // Une Corbeille de remplacement, qui refuse un des fichiers.
+        let discard = |path: &Path| {
+            let name = path.file_name().unwrap();
+            if name == "refus.txt" {
+                return Err("refus".to_string());
+            }
+            fs::rename(path, bin.join(name)).map_err(|e| e.to_string())
+        };
+        let mut report = PutBack::default();
+        merge(&staged, &home, "L", Some(&discard), &mut report).unwrap();
+        let read = |dir: &Path, file: &str| fs::read_to_string(dir.join(file)).unwrap();
+        assert_eq!((read(&home, "change.txt"), read(&bin, "change.txt")), ("ancien".into(), "recent".into()));
+        // Sans Corbeille : les deux versions sont gardées.
+        assert_eq!((read(&home, "refus.txt"), read(&home, "refus (version du L).txt")), ("recent".into(), "ancien".into()));
+        assert!(!bin.join("pareil.txt").exists());
+        assert_eq!((report.replaced, report.restored, report.unchanged, report.beside.len()), (1, 0, 1, 1));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// Dépose un petit fichier d'essai dans la vraie Corbeille : à lancer à la main.
+    #[test]
+    #[ignore]
+    #[cfg(windows)]
+    fn the_real_recycle_bin_takes_the_file() {
+        let file = std::env::temp_dir().join("kagibi-essai-corbeille.txt");
+        fs::write(&file, "essai").unwrap();
+        recycle(&file).unwrap();
+        assert!(!file.exists());
     }
 }
