@@ -155,11 +155,11 @@ export const ENGLISH: Section[] = [
       {
         q: "How do I find a lost file or an old version?",
         a: [
-          "Click “Récupérer des fichiers” (Recover files) at the top of the “Vue d'ensemble” (Overview), or open the backup itself, which shows its timeline of versions. Choose the date before the problem, the folder to copy the files to (Downloads is suggested), then “Récupérer cette version” (Recover this version).",
-          "To take back only one file or a few folders, click “Choisir des fichiers” (Choose files): open the folders of that version, tick what you want (a ticked folder is taken whole), then confirm.",
+          "Click “Récupérer des fichiers” (Recover files) at the top of the “Vue d'ensemble” (Overview), or open the backup itself, which shows its timeline of versions. Choose the date before the problem, the folder to copy the files to (Downloads is suggested), then “Récupérer tous les fichiers” (Recover all files). The page goes step by step with “Continuer” (Continue); “Modifier” (Change) goes back to a choice.",
+          "To take back only one file or a few folders, choose “Seulement certains fichiers” (Only some files): open the folders of that version, tick what you want (a ticked folder is taken whole), then confirm.",
           "Don't remember where it was? In the same window, type part of its name and press Enter, without minding accents or capitals. The search covers the version of the chosen date: a deleted file is found in an older version.",
           "What you recover is copied into a new folder, where you said, readable in File Explorer. The chosen files keep their folders there. Your current files and the backup are not changed.",
-          "For files chosen from one of your backups, you can also ask for “À leur emplacement d'origine” (To their original location). Nothing is replaced: what was missing goes back, an identical file is left alone, and if a file has changed since, it is kept and the older version is put next to it, with its date in the name.",
+          "For one of your backups (all files or only some), you can also ask for “À leur emplacement d'origine” (To their original location). Whatever was missing goes back, and an identical file is not touched. If a file has changed since, it is kept and the old version is placed beside it, with its date in the name. If you tick “Remplacer les fichiers modifiés” (Replace changed files), the old version takes its place and the current one goes to the Recycle Bin. On a removable or network drive, which has no Recycle Bin, both versions are kept.",
         ],
       },
       {
@@ -212,7 +212,7 @@ export const ENGLISH: Section[] = [
       {
         q: "My computer broke down or I got a new one",
         a: [
-          "Install Kagibi Backup on the new computer, plug in the backup drive, then open “Récupérer” (Recover). On a computer without backups, opening a drive is offered straight away; otherwise click “Ouvrir un autre disque…” (Open another drive…). Point to the backup folder and type its password: all versions are listed, whichever computer made them.",
+          "Install Kagibi Backup on the new computer, plug in the backup drive, then open “Récupérer” (Recover). On a computer without backups, opening a drive is offered straight away; otherwise choose “Un autre disque de sauvegarde” (Another backup drive) at the first step. Point to the backup folder and type its password: all versions are listed, whichever computer made them.",
         ],
       },
     ],
@@ -267,7 +267,7 @@ export const ENGLISH: Section[] = [
         q: "How do I change a backup (time, destination, folders)?",
         a: [
           "Click the backup in the left bar, then “Modifier” (Edit) next to what you want to change, and “Enregistrer” (Save). The name, folders, destination, schedule and versions can be changed. The type and the password cannot: for that, create a new backup.",
-          "Changing the destination starts from scratch in the new folder. The old one is neither moved nor deleted: the old versions of a secure backup can be found through “Récupérer” (Recover), then “Ouvrir un autre disque…” (Open another drive…).",
+          "Changing the destination starts from scratch in the new folder. The old one is neither moved nor deleted: the old versions of a secure backup can be found through “Récupérer” (Recover), then “Un autre disque de sauvegarde” (Another backup drive).",
           "A folder you remove is no longer updated, but what was already stored stays at the destination.",
         ],
       },
@@ -275,7 +275,7 @@ export const ENGLISH: Section[] = [
         q: "Exporting a backup (to carry it or keep a spare)",
         a: [
           "Click “Exporter une sauvegarde” (Export a backup) at the top of the “Vue d'ensemble” (Overview), or “Exporter cette sauvegarde” (Export this backup) on its page, choose the backup then the place: another drive, a USB stick or a folder. A new folder named after it is created there; nothing is replaced.",
-          "- A secure backup is copied whole, still encrypted, with all its old versions. On another computer, install Kagibi Backup, then “Récupérer” (Recover), “Ouvrir un autre disque…” (Open another drive…), with the same password.",
+          "- A secure backup is copied whole, still encrypted, with all its old versions. On another computer, install Kagibi Backup, then “Récupérer” (Recover), “Un autre disque de sauvegarde” (Another backup drive), with the same password.",
           "- A file copy is copied as it is today (its latest version if it has any), as ordinary files readable anywhere, without the old versions.",
           "The export is a spare taken at one moment: it is not updated on its own. Export again to refresh it. During the export, the backup does not run; do not unplug the drive.",
         ],
@@ -284,7 +284,7 @@ export const ENGLISH: Section[] = [
         q: "Does deleting a backup erase my files?",
         a: [
           "No. What was already stored at the destination stays there: delete the folder yourself if you want to free the space.",
-          "But for a secure backup, the app also forgets its password. To recover these files later (“Récupérer”, Recover, then “Ouvrir un autre disque…”, Open another drive…), you will have to type it: make sure you wrote it down before deleting.",
+          "But for a secure backup, the app also forgets its password. To recover these files later (“Récupérer”, Recover, then “Un autre disque de sauvegarde”, Another backup drive), you will have to type it: make sure you wrote it down before deleting.",
         ],
       },
       {

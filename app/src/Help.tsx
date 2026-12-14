@@ -180,11 +180,11 @@ const FRENCH: Section[] = [
       {
         q: "Comment retrouver un fichier perdu ou une ancienne version ?",
         a: [
-          "Clique sur « Récupérer des fichiers » en haut de la « Vue d'ensemble » (ou ouvre la sauvegarde elle-même, qui montre sa frise des versions). Choisis la date d'avant le problème, le dossier où copier les fichiers (Téléchargements est proposé), puis « Récupérer cette version ».",
-          "Pour ne reprendre qu'un fichier ou quelques dossiers, clique sur « Choisir des fichiers » : ouvre les dossiers de cette version, coche ce que tu veux (un dossier coché est pris en entier), puis valide.",
+          "Clique sur « Récupérer des fichiers » en haut de la « Vue d'ensemble » (ou ouvre la sauvegarde elle-même, qui montre sa frise des versions). Choisis la date d'avant le problème, le dossier où copier les fichiers (Téléchargements est proposé), puis « Récupérer tous les fichiers ». La page avance étape par étape avec « Continuer » ; « Modifier » revient sur un choix.",
+          "Pour ne reprendre qu'un fichier ou quelques dossiers, choisis « Seulement certains fichiers » : ouvre les dossiers de cette version, coche ce que tu veux (un dossier coché est pris en entier), puis valide.",
           "Tu ne sais plus où il était ? Dans la même fenêtre, tape une partie de son nom et appuie sur Entrée, sans te soucier des accents ni des majuscules. La recherche porte sur la version de la date choisie : un fichier supprimé se retrouve dans une version plus ancienne.",
           "Ce que tu récupères est copié dans un nouveau dossier, à l'endroit que tu indiques, lisible dans l'Explorateur. Les fichiers choisis y gardent leurs dossiers. Tes fichiers actuels et la sauvegarde ne sont pas modifiés.",
-          "Pour des fichiers choisis dans une de tes sauvegardes, tu peux aussi demander « À leur emplacement d'origine ». Rien n'est remplacé : ce qui manquait revient à sa place, un fichier identique n'est pas touché, et si un fichier a changé depuis, il est gardé et l'ancienne version est posée à côté, avec sa date dans le nom.",
+          "Pour une de tes sauvegardes (tous les fichiers ou seulement certains), tu peux aussi demander « À leur emplacement d'origine ». Ce qui manquait revient à sa place et un fichier identique n'est pas touché. Si un fichier a changé depuis, il est gardé et l'ancienne version est posée à côté, avec sa date dans le nom. En cochant « Remplacer les fichiers modifiés », l'ancienne version prend sa place et la version actuelle va dans la Corbeille. Sur un disque amovible ou réseau, qui n'a pas de Corbeille, les deux versions sont gardées.",
         ],
       },
       {
@@ -237,7 +237,7 @@ const FRENCH: Section[] = [
       {
         q: "Mon ordinateur est en panne ou j'en ai changé",
         a: [
-          "Installe Kagibi Backup sur le nouvel ordinateur, branche le disque de sauvegarde, puis ouvre « Récupérer » (sur un ordinateur sans sauvegarde, l'ouverture d'un disque est proposée d'emblée, sinon clique sur « Ouvrir un autre disque… »). Indique le dossier de la sauvegarde et son mot de passe : toutes les versions s'affichent, quel que soit l'ordinateur qui les a faites.",
+          "Installe Kagibi Backup sur le nouvel ordinateur, branche le disque de sauvegarde, puis ouvre « Récupérer » (sur un ordinateur sans sauvegarde, l'ouverture d'un disque est proposée d'emblée, sinon choisis « Un autre disque de sauvegarde » à la première étape). Indique le dossier de la sauvegarde et son mot de passe : toutes les versions s'affichent, quel que soit l'ordinateur qui les a faites.",
         ],
       },
     ],
@@ -292,7 +292,7 @@ const FRENCH: Section[] = [
         q: "Comment modifier une sauvegarde (heure, destination, dossiers) ?",
         a: [
           "Clique sur la sauvegarde dans la barre de gauche, puis sur « Modifier » à côté de ce que tu veux changer, et sur « Enregistrer ». Le nom, les dossiers, la destination, la fréquence et les versions sont modifiables. Le type et le mot de passe ne le sont pas : pour cela, crée une nouvelle sauvegarde.",
-          "Changer de destination repart de zéro dans le nouveau dossier. L'ancien n'est ni déplacé ni effacé : les anciennes versions d'une sauvegarde sécurisée se retrouvent par « Récupérer », puis « Ouvrir un autre disque… ».",
+          "Changer de destination repart de zéro dans le nouveau dossier. L'ancien n'est ni déplacé ni effacé : les anciennes versions d'une sauvegarde sécurisée se retrouvent par « Récupérer », puis « Un autre disque de sauvegarde ».",
           "Un dossier retiré n'est plus mis à jour, mais ce qui a déjà été enregistré reste sur la destination.",
         ],
       },
@@ -300,7 +300,7 @@ const FRENCH: Section[] = [
         q: "Exporter une sauvegarde (l'emporter ou en garder un double)",
         a: [
           "Clique sur « Exporter une sauvegarde » en haut de la « Vue d'ensemble » (ou sur « Exporter cette sauvegarde » sur sa page), choisis la sauvegarde puis l'endroit : un autre disque, une clé USB ou un dossier. Un nouveau dossier à son nom y est créé ; rien n'est remplacé.",
-          "- Une sauvegarde sécurisée est copiée entière, toujours chiffrée, avec toutes ses anciennes versions. Sur un autre ordinateur, installe Kagibi Backup, puis « Récupérer », « Ouvrir un autre disque… », avec le même mot de passe.",
+          "- Une sauvegarde sécurisée est copiée entière, toujours chiffrée, avec toutes ses anciennes versions. Sur un autre ordinateur, installe Kagibi Backup, puis « Récupérer », « Un autre disque de sauvegarde », avec le même mot de passe.",
           "- Une copie de fichiers est copiée telle qu'elle est aujourd'hui (sa dernière version s'il y en a), en fichiers ordinaires lisibles partout, sans les anciennes versions.",
           "L'export est un double à un moment donné : il n'est pas mis à jour tout seul. Exporte de nouveau pour le rafraîchir. Pendant l'export, la sauvegarde ne se lance pas ; ne débranche pas le disque.",
         ],
@@ -309,7 +309,7 @@ const FRENCH: Section[] = [
         q: "Supprimer une sauvegarde efface-t-il mes fichiers ?",
         a: [
           "Non. Ce qui a déjà été enregistré sur la destination reste en place : supprime le dossier toi-même si tu veux libérer la place.",
-          "Mais pour une sauvegarde sécurisée, l'application oublie aussi son mot de passe. Pour récupérer ces fichiers plus tard (« Récupérer », puis « Ouvrir un autre disque… »), il faudra le taper : vérifie que tu l'as bien noté avant de supprimer.",
+          "Mais pour une sauvegarde sécurisée, l'application oublie aussi son mot de passe. Pour récupérer ces fichiers plus tard (« Récupérer », puis « Un autre disque de sauvegarde »), il faudra le taper : vérifie que tu l'as bien noté avant de supprimer.",
         ],
       },
       {

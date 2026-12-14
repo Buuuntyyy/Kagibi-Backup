@@ -108,7 +108,7 @@ export default function Carry({
               ) : (
                 <p className="muted">
                   Une copie complète de la sauvegarde, toujours chiffrée, avec toutes ses versions. Pour l'ouvrir sur
-                  un autre ordinateur : installe Kagibi Backup, puis « Récupérer », « Ouvrir un autre disque… », et
+                  un autre ordinateur : installe Kagibi Backup, puis « Récupérer », « Un autre disque de sauvegarde », et
                   le même mot de passe. Elle n'est pas mise à jour toute seule : exporte de nouveau pour la
                   rafraîchir.
                 </p>

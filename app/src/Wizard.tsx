@@ -790,7 +790,7 @@ export default function Wizard({
                 <p className="callout warn">
                   La {isSimple ? "copie" : "sauvegarde"} repartira de zéro dans le nouveau dossier.
                   L'ancien n'est ni déplacé ni effacé.
-                  {!isSimple && " Le mot de passe reste le même ; les anciennes versions se retrouvent par « Récupérer », puis « Ouvrir un autre disque… »."}
+                  {!isSimple && " Le mot de passe reste le même ; les anciennes versions se retrouvent par « Récupérer », puis « Un autre disque de sauvegarde »."}
                 </p>
               )}
               {removed.length > 0 && (
@@ -798,7 +798,7 @@ export default function Wizard({
                   Retiré : {removed.map((s) => sourceName(s, drives)).join(", ")}.{" "}
                   {isSimple
                     ? "La copie déjà faite reste sur la destination, mais n'est plus mise à jour."
-                    : "Les versions déjà sauvegardées restent sur la destination, mais ne sont plus listées dans ce plan (« Récupérer », puis « Ouvrir un autre disque… »)."}
+                    : "Les versions déjà sauvegardées restent sur la destination, mais ne sont plus listées dans ce plan (« Récupérer », puis « Un autre disque de sauvegarde »)."}
                 </p>
               )}
 
