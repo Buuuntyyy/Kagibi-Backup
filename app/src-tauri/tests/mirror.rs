@@ -523,6 +523,17 @@ fn headless_run_job_for_a_simple_plan() {
     assert!(store.load_status("job1").unwrap().ok);
     assert_eq!(tree(&s.copy()), tree(&s.src));
 
+    // Même jour : la sauvegarde est faite, la tâche ne recommence pas.
+    let first = store.load_status("job1").unwrap();
+    let out = run();
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(store.load_status("job1").unwrap().last_success, first.last_success);
+
+    // Un autre jour : on recule la dernière réussite de deux jours.
+    let mut old = first;
+    old.last_success = old.last_success.map(|at| at - 2 * 86_400);
+    store.save_status("job1", &old).unwrap();
+
     // Disque débranché : code 1, la copie n'est pas touchée.
     fs::rename(&s.dest, s.root.join("disque-debranche")).unwrap();
     let out = run();

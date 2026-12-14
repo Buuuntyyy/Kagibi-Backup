@@ -44,14 +44,36 @@ fn last_occurrence<Z: TimeZone>(schedule: &Schedule, now: &DateTime<Z>) -> Optio
     })
 }
 
+/// Minuit, au début du jour de `t`.
+fn day_start<Z: TimeZone>(t: &DateTime<Z>) -> u64 {
+    let midnight = t.date_naive().and_hms_opt(0, 0, 0).expect("minuit");
+    let at = t.timezone().from_local_datetime(&midnight).earliest();
+    // Minuit sauté par un changement d'heure : au pire, on compte à partir de `t`.
+    at.map_or(t.timestamp(), |m| m.timestamp()).max(0) as u64
+}
+
+/// Vrai si une sauvegarde a réussi depuis `since`, et depuis la dernière modification du
+/// plan : une seule par jour suffit.
+fn succeeded_since(job: &Job, status: Option<&RunStatus>, since: u64) -> bool {
+    let since = since.max(job.changed_at.unwrap_or(job.created_at));
+    status.and_then(|s| s.last_success).is_some_and(|at| at >= since)
+}
+
+/// À l'heure prévue : la sauvegarde du jour est-elle déjà faite (rattrapage du matin,
+/// lancement à la main) ?
+pub fn already_done_today<Z: TimeZone>(job: &Job, status: Option<&RunStatus>, now: &DateTime<Z>) -> bool {
+    succeeded_since(job, status, day_start(now))
+}
+
 /// Vrai si le passage prévu à `occurrence` n'a pas réussi et mérite d'être (re)tenté.
-fn missed(job: &Job, status: Option<&RunStatus>, occurrence: u64, now: u64) -> bool {
+/// Une réussite plus tôt le même jour (`day`, son début) compte pour ce passage.
+fn missed(job: &Job, status: Option<&RunStatus>, occurrence: u64, day: u64, now: u64) -> bool {
     // Plan créé ou modifié depuis : ce passage-là n'a jamais été attendu.
     if occurrence < job.changed_at.unwrap_or(job.created_at) {
         return false;
     }
     let Some(status) = status else { return true };
-    if status.last_success.is_some_and(|at| at >= occurrence) {
+    if succeeded_since(job, Some(status), day) {
         return false;
     }
     status.at < occurrence || now.saturating_sub(status.at) >= RETRY_AFTER
@@ -73,8 +95,11 @@ pub fn due(store: &Store, now: &DateTime<Local>) -> Result<Vec<Job>, String> {
         .into_iter()
         .filter(|job| !running.contains_key(&job.id) && destination_there(job))
         .filter(|job| {
-            last_occurrence(&job.schedule, now)
-                .is_some_and(|at| missed(job, store.load_status(&job.id).as_ref(), at, secs))
+            last_occurrence(&job.schedule, now).is_some_and(|at| {
+                let day = DateTime::from_timestamp(at as i64, 0)
+                    .map_or(at, |t| day_start(&t.with_timezone(&Local)));
+                missed(job, store.load_status(&job.id).as_ref(), at, day, secs)
+            })
         })
         .collect())
 }
@@ -197,7 +222,8 @@ mod tests {
             message: String::new(),
             last_success,
         };
-        let due = |s: Option<RunStatus>| missed(&job, s.as_ref(), occurrence, now);
+        let day = secs(6, 0, 0);
+        let due = |s: Option<RunStatus>| missed(&job, s.as_ref(), occurrence, day, now);
         assert!(due(None), "jamais lancé");
         let friday = secs(4, 13, 18);
         assert!(due(Some(status(friday, true, Some(friday)))), "rien depuis vendredi");
@@ -210,6 +236,33 @@ mod tests {
         assert!(!due(Some(status(now - RETRY_AFTER, false, Some(done)))));
         // Plan créé après l'heure prévue : rien n'a été manqué.
         let new = Job { created_at: secs(6, 14, 0), ..job.clone() };
-        assert!(!missed(&new, None, occurrence, now));
+        assert!(!missed(&new, None, occurrence, day, now));
+    }
+
+    #[test]
+    fn one_backup_a_day_is_enough() {
+        let job = Job {
+            id: "a1".into(),
+            kind: JobKind::Simple,
+            name: "Essai".into(),
+            repo_dir: "Z:\\x".into(),
+            sources: Vec::new(),
+            schedule: Schedule::Daily { time: "12:00".into() },
+            created_at: secs(1, 9, 0),
+            versions: None,
+            retention: None,
+            changed_at: None,
+        };
+        let done = |at: u64| RunStatus { at, ok: true, message: String::new(), last_success: Some(at) };
+        let morning = done(secs(7, 9, 0));
+        // Rattrapé à 9 h : la tâche de midi n'a plus rien à faire, et à 12 h 05 non plus.
+        assert!(already_done_today(&job, Some(&morning), &at(7, 12, 0)));
+        assert!(!missed(&job, Some(&morning), secs(7, 12, 0), secs(7, 0, 0), secs(7, 12, 5)));
+        // Le lendemain, elle reprend.
+        assert!(!already_done_today(&job, Some(&morning), &at(8, 12, 0)));
+        assert!(!already_done_today(&job, None, &at(7, 12, 0)));
+        // Plan modifié depuis la réussite : les nouveaux réglages n'ont pas encore tourné.
+        let changed = Job { changed_at: Some(secs(7, 10, 0)), ..job.clone() };
+        assert!(!already_done_today(&changed, Some(&morning), &at(7, 12, 0)));
     }
 }

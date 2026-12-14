@@ -33,7 +33,7 @@ import { Counter, Dot, Section, Space, Strip } from "./parts";
 const PAGE = 40;
 
 function statusLine(job: Job, running: boolean): { tone: "ok" | "bad" | "idle" | "busy"; text: string } {
-  const next = nextRun(job.schedule);
+  const next = nextRun(job);
   const verb = job.kind === "simple" ? "Copie" : "Sauvegarde";
   if (running) return { tone: "busy", text: `${verb} en cours…` };
   const h = health(job, false);

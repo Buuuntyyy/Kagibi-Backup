@@ -122,6 +122,11 @@ fn headless_run_job_end_to_end() {
     assert!(status.ok && status.last_success.is_some());
     assert_eq!(kopia.snapshot_list(pw).unwrap().len(), 1);
 
+    // La tâche ne recommence pas le même jour : on recule la réussite de deux jours.
+    let mut status = status;
+    status.last_success = status.last_success.map(|at| at - 2 * 86_400);
+    store.save_status(&id, &status).unwrap();
+
     // Disque débranché : code 1, échec enregistré, dernière réussite conservée.
     std::fs::rename(&repo, root.join("repo-debranche")).unwrap();
     let out = run(&id);

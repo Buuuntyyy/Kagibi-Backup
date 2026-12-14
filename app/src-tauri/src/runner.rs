@@ -332,6 +332,12 @@ pub fn run_job_cli(job_id: &str) -> i32 {
             return 2;
         }
     };
+    // La sauvegarde du jour est déjà faite (rattrapage du matin, bouton) : elle suffit.
+    let previous = store.load_status(&job.id);
+    if crate::catchup::already_done_today(&job, previous.as_ref(), &chrono::Local::now()) {
+        println!("La sauvegarde du jour est déjà faite.");
+        return 0;
+    }
     let status = run_stored(&store, &job);
     // Un échec doit se savoir tout de suite, pas à la prochaine ouverture de la fenêtre.
     let _ = crate::alerts::check_now(&store);

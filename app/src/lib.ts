@@ -50,6 +50,7 @@ export interface Job {
   sources: string[];
   schedule: Schedule;
   createdAt: number;
+  changedAt?: number | null;
   versions?: CopyVersions | null;
   retention?: Retention | null;
   lastRun?: RunStatus | null;
@@ -188,18 +189,23 @@ export function describeSchedule(s: Schedule, kind?: JobKind): string {
   }
 }
 
-/** Prochaine exécution prévue (secondes), ou null pour un plan manuel. */
-export function nextRun(s: Schedule, now = new Date()): number | null {
+/** Prochaine exécution prévue (secondes), ou null pour un plan manuel. Une réussite le jour
+ *  même remplace le passage prévu ce jour-là (voir `catchup.rs`). */
+export function nextRun(job: Job, now = new Date()): number | null {
+  const s = job.schedule;
+  const last = job.lastRun?.lastSuccess;
+  const done = last && last >= (job.changedAt ?? job.createdAt) ? new Date(last * 1000) : null;
+  const skipped = (d: Date) => d <= now || (done !== null && dayDiff(d, done) === 0);
   if (s.kind === "manual") return null;
   const [h, m] = s.time.split(":").map(Number);
   const d = new Date(now);
   d.setHours(h, m, 0, 0);
   if (s.kind === "daily") {
-    if (d <= now) d.setDate(d.getDate() + 1);
+    if (skipped(d)) d.setDate(d.getDate() + 1);
   } else {
     const target = (s.day + 1) % 7; // 0 = lundi ici, 0 = dimanche pour getDay()
     let delta = (target - d.getDay() + 7) % 7;
-    if (delta === 0 && d <= now) delta = 7;
+    if (delta === 0 && skipped(d)) delta = 7;
     d.setDate(d.getDate() + delta);
   }
   return Math.floor(d.getTime() / 1000);

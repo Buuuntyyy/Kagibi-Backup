@@ -145,7 +145,7 @@ function Headline({ jobs, running, coverage, onRun, onReschedule, onCreate, onAd
   } else if (!lastOk) {
     // Rien n'a encore réussi : on ne dit pas « protégé » trop tôt.
     const busy = automatic.some((j) => running.includes(j.id));
-    const nexts = automatic.map((j) => nextRun(j.schedule)).filter((n): n is number => n !== null);
+    const nexts = automatic.map((j) => nextRun(j)).filter((n): n is number => n !== null);
     tone = busy ? "busy" : "idle";
     title = busy ? "Première sauvegarde en cours…" : "Bientôt protégé";
     text = busy
@@ -214,7 +214,7 @@ function Backups({ jobs, running, progress, snapshots, drives, clouds, onRun, on
       <ul className="rows">
         {sorted.map((job) => {
           const busy = running.includes(job.id);
-          const next = nextRun(job.schedule);
+          const next = nextRun(job);
           const place = placeOf(job.repoDir, drives, clouds);
           const simple = job.kind === "simple";
           const failed = job.lastRun && !job.lastRun.ok;
