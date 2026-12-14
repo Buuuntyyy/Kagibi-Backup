@@ -1,4 +1,6 @@
-# Génère toutes les icônes de l'application à partir de app/src-tauri/icons/logo.svg.
+# Génère toutes les icônes de l'application à partir de app/src-tauri/icons/logo.svg, et
+# les petites tailles à partir de logo-small.svg (le K y est plus grand, donc lisible).
+# Les deux viennent du kit logo Kagibi (icône et favicon « backup »).
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\make-icons.ps1
 #
@@ -14,6 +16,9 @@ $root = Split-Path -Parent $PSScriptRoot
 $app = Join-Path $root 'app'
 $icons = Join-Path $app 'src-tauri\icons'
 $svg = Join-Path $icons 'logo.svg'
+$small = Join-Path $icons 'logo-small.svg'
+# Jusqu'à cette taille, on prend le dessin des petites tailles.
+$smallUpTo = 48
 
 # Barre de titre (16 × échelle), barre des tâches (24 × échelle), grande icône (32 × échelle),
 # Explorateur (48, 64, 96, 128, 256).
@@ -26,11 +31,17 @@ try {
 
     $tmp = Join-Path ([IO.Path]::GetTempPath()) ("kagibi-icons-" + [guid]::NewGuid())
     New-Item -ItemType Directory $tmp | Out-Null
-    npx tauri icon $svg -o $tmp -p ($sizes -join ',')
-    if ($LASTEXITCODE -ne 0) { throw "tauri icon (tailles supplémentaires) a échoué" }
+    npx tauri icon $svg -o $tmp -p (($sizes | Where-Object { $_ -gt $smallUpTo }) -join ',')
+    if ($LASTEXITCODE -ne 0) { throw "tauri icon (grandes tailles) a échoué" }
+    npx tauri icon $small -o $tmp -p (($sizes | Where-Object { $_ -le $smallUpTo }) -join ',')
+    if ($LASTEXITCODE -ne 0) { throw "tauri icon (petites tailles) a échoué" }
 } finally {
     Pop-Location
 }
+
+# Le PNG de 32 pixels suit le même dessin que les petites tailles de l'icône.
+$png32 = Get-ChildItem $tmp -Filter '32*.png' | Where-Object { $_.Name -match '^32x32\.png$|^32\.png$' } | Select-Object -First 1
+if ($png32) { Copy-Item $png32.FullName (Join-Path $icons '32x32.png') -Force }
 
 # Fichier ICO : en-tête, une entrée de 16 octets par image, puis les images (PNG).
 $images = foreach ($s in $sizes) {

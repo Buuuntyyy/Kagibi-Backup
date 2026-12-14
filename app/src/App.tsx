@@ -367,8 +367,7 @@ function App() {
     <div className="shell">
       <nav className="sidebar" aria-label="Navigation">
         <div className="brand">
-          <Logo size={22} />
-          <span>Kagibi Backup</span>
+          <Logo />
         </div>
         {nav("home", "Vue d'ensemble")}
         {nav("recover", "Récupérer", () => recover(null))}
