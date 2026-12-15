@@ -1092,6 +1092,35 @@ button.back {
   overflow-wrap: anywhere;
 }
 
+/* ---- Vérification d'une sauvegarde --------------------------------------------------- */
+
+.verify-line {
+  margin: 0 0 8px;
+}
+
+.verify-line .cell-label {
+  display: block;
+}
+
+.verify-line.bad {
+  color: var(--bad);
+}
+
+.verify-line ~ .switch-row {
+  margin-top: 10px;
+}
+
+.verify-problems {
+  margin: 0 0 10px;
+}
+
+.verify-problems ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
 /* ---- Réglages ---------------------------------------------------------------------- */
 
 .switch-row {

@@ -126,7 +126,17 @@ const FRENCH: Section[] = [
         a: [
           "Une notification Windows s'affiche, même application fermée, quand une sauvegarde automatique échoue ou n'a pas réussi depuis trop longtemps : plus de 2 jours pour une sauvegarde quotidienne, plus de 9 jours pour une hebdomadaire. Une journée d'ordinateur éteint ne déclenche donc pas d'alerte.",
           "Tant que le problème dure, la notification revient au plus une fois toutes les 20 heures. Les sauvegardes lancées seulement à la demande ne déclenchent jamais d'alerte.",
+          "Tu es aussi prévenu quand la vérification d'une sauvegarde y trouve un problème (voir « Mes sauvegardes sont-elles vérifiées ? »).",
           "Tu peux couper ces notifications et en envoyer une d'essai dans « Réglages ».",
+        ],
+      },
+      {
+        q: "Mes sauvegardes sont-elles vérifiées ?",
+        a: [
+          "Oui. Une sauvegarde peut être présente mais abîmée : disque qui s'use, fichier tronqué. Pour le savoir avant d'en avoir besoin, l'application vérifie chaque sauvegarde automatique au plus une fois par jour, à la fin d'une sauvegarde planifiée réussie.",
+          "Pour une sauvegarde sécurisée, elle contrôle que tout ce que les versions annoncent est bien présent, puis relit en entier 20 % des fichiers, pris au hasard, et les compare à leur empreinte. Le choix change à chaque passage : après 5 passages, les deux tiers environ du contenu ont été relus, et près de 90 % après 10. Pour une copie de fichiers, elle compare la copie aux fichiers d'origine et relit en entier 20 % des fichiers, à tour de rôle : tous les fichiers sont relus en 5 passages.",
+          "Rien n'est écrit sur ton disque ni modifié dans la sauvegarde. Le résultat est sur la page de la sauvegarde, dans « Vérification », où tu peux aussi la lancer à la demande, ou couper la vérification automatique. Elle peut durer longtemps sur une grosse sauvegarde ; tu peux continuer à utiliser l'ordinateur.",
+          "Si un problème est trouvé, une notification s'affiche et la page de la sauvegarde liste les fichiers concernés. Rien n'est réparé automatiquement. Pour une copie, lance une nouvelle copie : les fichiers concernés sont remplacés. Pour une sauvegarde sécurisée, les données abîmées ne peuvent pas être réparées : fais aussi une sauvegarde sur un autre disque, et regarde l'état du disque dans « Mes disques ».",
         ],
       },
       {

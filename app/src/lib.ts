@@ -42,6 +42,16 @@ export interface Retention {
   annual: number;
 }
 
+/** Résultat de la dernière vérification d'un plan (`verify.rs`). */
+export interface VerifyStatus {
+  at: number;
+  ok: boolean;
+  message: string;
+  problems: string[];
+  filesRead: number;
+  filesTotal: number;
+}
+
 export interface Job {
   id: string;
   kind: JobKind;
@@ -51,6 +61,9 @@ export interface Job {
   schedule: Schedule;
   createdAt: number;
   changedAt?: number | null;
+  /** Vérification automatique activée. */
+  verify: boolean;
+  lastVerify?: VerifyStatus | null;
   versions?: CopyVersions | null;
   retention?: Retention | null;
   lastRun?: RunStatus | null;
@@ -69,6 +82,8 @@ export interface Progress {
   filesTotal: number;
   bytesDone: number;
   bytesTotal: number;
+  /** C'est une vérification, pas une sauvegarde. */
+  verifying?: boolean;
 }
 
 /** Temps écoulé : « 12 s », « 2 min 05 s », « 1 h 12 min ». */
@@ -322,7 +337,12 @@ export function health(job: Job, running: boolean): Health {
 /** Un plan automatique dans cet état demande l'attention de l'utilisateur. */
 export function needsAttention(job: Job): boolean {
   const h = health(job, false);
-  return isAutomatic(job.schedule) && (h === "overdue" || h === "failed" || h === "unscheduled");
+  return isAutomatic(job.schedule) && (h === "overdue" || h === "failed" || h === "unscheduled" || verifyFailed(job));
+}
+
+/** La dernière vérification a trouvé un problème (et la vérification est activée). */
+export function verifyFailed(job: Job): boolean {
+  return job.verify && !!job.lastVerify && !job.lastVerify.ok;
 }
 
 /** Tout ce qui ne va pas avec un plan : retard, raison du dernier échec, planification
@@ -331,6 +351,7 @@ export function problemText(j: Job): string {
   const parts = [
     j.overdue,
     j.lastRun && !j.lastRun.ok ? `La dernière a échoué. ${j.lastRun.message}` : null,
+    verifyFailed(j) ? `La vérification a trouvé un problème. ${j.lastVerify?.message ?? ""}` : null,
     j.scheduled
       ? null
       : "La planification a disparu du système (supprimée à la main ou par un antivirus) : elle ne se lance plus toute seule.",

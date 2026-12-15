@@ -101,7 +101,17 @@ export const ENGLISH: Section[] = [
         a: [
           "A Windows notification appears, even with the app closed, when an automatic backup fails or has not succeeded for too long: more than 2 days for a daily backup, more than 9 days for a weekly one. One day with the computer off therefore does not trigger an alert.",
           "As long as the problem lasts, the notification comes back at most once every 20 hours. Backups that only run on demand never trigger an alert.",
+          "You are also warned when the check of a backup finds a problem (see “Are my backups checked?”).",
           "You can turn these notifications off and send a test one in “Réglages” (Settings).",
+        ],
+      },
+      {
+        q: "Are my backups checked?",
+        a: [
+          "Yes. A backup can be there but damaged: a wearing drive, a truncated file. To find out before you need it, the app checks every automatic backup at most once a day, at the end of a successful scheduled backup.",
+          "For a protected backup, it checks that everything the versions announce is present, then reads 20 % of the files back in full, picked at random, and compares them with their hash. The pick changes every time: after 5 runs, about two thirds of the content has been read back, and nearly 90 % after 10. For a file copy, it compares the copy with the original files and reads 20 % of the files back in full, in turn: every file is read back within 5 runs.",
+          "Nothing is written to your drive and nothing in the backup is changed. The result is on the backup's page, under “Vérification” (Check), where you can also run it on demand, or turn the automatic check off. It can take a long time on a large backup; you can keep using the computer.",
+          "If a problem is found, a notification appears and the backup's page lists the files concerned. Nothing is repaired automatically. For a copy, run a new copy: the files concerned are replaced. For a protected backup, damaged data cannot be repaired: also back up to another drive, and look at the drive's state in “Mes disques” (My drives).",
         ],
       },
       {

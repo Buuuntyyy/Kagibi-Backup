@@ -32,10 +32,10 @@ import { Counter, Dot, Section, Space, Strip } from "./parts";
 
 const PAGE = 40;
 
-function statusLine(job: Job, running: boolean): { tone: "ok" | "bad" | "idle" | "busy"; text: string } {
+function statusLine(job: Job, running: boolean, verifying: boolean): { tone: "ok" | "bad" | "idle" | "busy"; text: string } {
   const next = nextRun(job);
   const verb = job.kind === "simple" ? "Copie" : "Sauvegarde";
-  if (running) return { tone: "busy", text: `${verb} en cours…` };
+  if (running) return { tone: "busy", text: verifying ? "Vérification en cours…" : `${verb} en cours…` };
   const h = health(job, false);
   if (needsAttention(job) || h === "failed") {
     const words = { overdue: "En retard.", failed: "La dernière a échoué.", unscheduled: "Ne se lance plus toute seule." };
@@ -47,6 +47,60 @@ function statusLine(job: Job, running: boolean): { tone: "ok" | "bad" | "idle" |
   }
   if (h === "never") return { tone: "idle", text: `Première ${next ? upcoming(next) : "bientôt"}.` };
   return { tone: "ok", text: `À jour. Prochaine ${next ? upcoming(next) : "bientôt"}.` };
+}
+
+/** Dernière vérification de la sauvegarde, à lancer à la demande, et réglage automatique. */
+function Verification({
+  job,
+  running,
+  onVerify,
+  onSetVerify,
+}: {
+  job: Job;
+  running: boolean;
+  onVerify: () => void;
+  onSetVerify: (enabled: boolean) => void;
+}) {
+  const last = job.lastVerify;
+  const automatic = isAutomatic(job.schedule);
+  return (
+    <Section title="Vérification">
+      <p className={last && !last.ok && job.verify ? "verify-line bad" : "verify-line"}>
+        {last ? (
+          <>
+            <span className="cell-label">{sentence(`Vérifiée ${ago(last.at)}`)}</span>
+            {last.message}
+          </>
+        ) : (
+          <span className="muted">Jamais vérifiée.</span>
+        )}
+      </p>
+      {last && last.problems.length > 0 && (
+        <details className="verify-problems">
+          <summary>Voir les fichiers concernés</summary>
+          <ul>
+            {last.problems.map((p) => (
+              <li key={p}>{p}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+      <button disabled={running || !job.lastRun?.lastSuccess} onClick={onVerify}>
+        Vérifier maintenant
+      </button>
+      {automatic && (
+        <label className="switch-row">
+          <span>
+            Vérifier automatiquement
+            <span className="muted">
+              Chaque jour, après une sauvegarde réussie, en relisant 20 % des fichiers. Rien n'est écrit sur ton disque.
+            </span>
+          </span>
+          <input type="checkbox" className="switch" checked={job.verify} onChange={(e) => onSetVerify(e.currentTarget.checked)} />
+        </label>
+      )}
+    </Section>
+  );
 }
 
 function Versions({
@@ -240,10 +294,13 @@ export default function JobPage({
   job,
   running,
   progress,
+  verifying,
   snapshots,
   drives,
   clouds,
   onRun,
+  onVerify,
+  onSetVerify,
   onReschedule,
   onEdit,
   onDelete,
@@ -255,10 +312,14 @@ export default function JobPage({
   job: Job;
   running: boolean;
   progress: Progress | undefined;
+  /** Ce qui tourne est une vérification, pas une sauvegarde. */
+  verifying: boolean;
   snapshots: SnapState | undefined;
   drives: Drive[] | null;
   clouds: CloudFolder[] | null;
   onRun: () => void;
+  onVerify: () => void;
+  onSetVerify: (enabled: boolean) => void;
   onReschedule: () => void;
   /** Ouvre la modification à une étape de l'assistant (4 : le résumé). */
   onEdit: (step: number) => void;
@@ -270,7 +331,7 @@ export default function JobPage({
   onOpen: (path: string, missing: string) => void;
 }) {
   const simple = job.kind === "simple";
-  const status = statusLine(job, running);
+  const status = statusLine(job, running, verifying);
   const place = placeOf(job.repoDir, drives, clouds);
   const problem = !running && (needsAttention(job) || (job.lastRun && !job.lastRun.ok));
   const settings: [string, string, string | null, number][] = [
@@ -358,6 +419,7 @@ export default function JobPage({
               Supprimer cette {simple ? "copie" : "sauvegarde"}
             </button>
           </Section>
+          <Verification job={job} running={running} onVerify={onVerify} onSetVerify={onSetVerify} />
         </div>
       </div>
     </>

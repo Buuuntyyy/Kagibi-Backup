@@ -26,6 +26,7 @@ import {
   Notice,
   Progress,
   RunStatus,
+  VerifyStatus,
   capitalize,
   samePath,
   describeSchedule,
@@ -142,6 +143,8 @@ function App() {
   const [drives, setDrives] = useState<Drive[] | null>(null);
   const [clouds, setClouds] = useState<CloudFolder[] | null>(null);
   const [running, setRunning] = useState<string[]>([]);
+  // Plans en cours de vérification lancée d'ici (celles de la tâche planifiée se voient dans `progress`).
+  const [verifying, setVerifying] = useState<string[]>([]);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [coverage, setCoverage] = useState<CoverageEntry[] | null>(null);
   const [disks, setDisks] = useState<DriveCover[] | null>(null);
@@ -252,6 +255,28 @@ function App() {
     }
   }
 
+  async function verifyNow(job: Job) {
+    setVerifying((v) => [...v, job.id]);
+    try {
+      const status = await invoke<VerifyStatus>("job_verify", { jobId: job.id });
+      setNotice({ kind: status.ok ? "ok" : "error", text: `${capitalize(jobTitle(job))} : ${status.message}` });
+    } catch (e) {
+      setNotice({ kind: "error", text: String(e) });
+    } finally {
+      setVerifying((v) => v.filter((x) => x !== job.id));
+      loadJobs();
+    }
+  }
+
+  async function setVerify(job: Job, enabled: boolean) {
+    try {
+      await invoke("job_set_verify", { jobId: job.id, enabled });
+    } catch (e) {
+      setNotice({ kind: "error", text: String(e) });
+    }
+    loadJobs();
+  }
+
   async function reschedule(job: Job) {
     try {
       await invoke("job_reschedule", { jobId: job.id });
@@ -304,7 +329,7 @@ function App() {
     };
   }, [loadJobs]);
   // En cours : lancés d'ici, ou vus en train de tourner.
-  const busy = [...new Set([...running, ...Object.keys(progress)])];
+  const busy = [...new Set([...running, ...verifying, ...Object.keys(progress)])];
 
   const { states: snapshots, reload } = useSnapshots(jobs);
   const open = jobs?.find((j) => j.id === openId) ?? null;
@@ -440,10 +465,13 @@ function App() {
             job={open}
             running={busy.includes(open.id)}
             progress={progress[open.id]}
+            verifying={verifying.includes(open.id) || !!progress[open.id]?.verifying}
             snapshots={snapshots[open.id]}
             drives={drives}
             clouds={clouds}
             onRun={() => runNow(open)}
+            onVerify={() => verifyNow(open)}
+            onSetVerify={(enabled) => setVerify(open, enabled)}
             onReschedule={() => reschedule(open)}
             onEdit={(step) => setWizard({ kind: open.kind, edit: open, step })}
             onDelete={() => remove(open)}
