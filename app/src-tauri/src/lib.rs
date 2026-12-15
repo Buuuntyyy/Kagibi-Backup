@@ -23,6 +23,7 @@ pub mod smart;
 pub mod store;
 pub mod title_bar;
 pub mod updates;
+pub mod verify;
 pub mod window_icon;
 
 use engine::{Kopia, Search, Snapshot, VersionEntry};
@@ -30,7 +31,7 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use store::{
     now_secs, overdue_message, path_is_inside, CopyVersions, Job, JobKind, Retention, RunStatus,
-    Schedule, Store,
+    Schedule, Store, VerifyStatus,
 };
 
 /// Les versions et l'export n'existent que pour les sauvegardes protégées : une copie
@@ -88,6 +89,9 @@ struct JobView {
     overdue: Option<String>,
     /// Faux si la planification a été retirée du système (tâche supprimée à la main).
     scheduled: bool,
+    /// Résultat de la dernière vérification de la sauvegarde (`verify` est déjà pris par le
+    /// réglage du plan, aplati dans la même réponse).
+    last_verify: Option<VerifyStatus>,
 }
 
 fn view(store: &Store, job: Job, now: u64) -> JobView {
@@ -95,7 +99,8 @@ fn view(store: &Store, job: Job, now: u64) -> JobView {
     let overdue = overdue_message(&job, last_run.as_ref(), now);
     // Un plan manuel n'a pas de tâche : rien n'a « disparu ».
     let scheduled = !job.schedule.is_automatic() || scheduler::is_installed(&job.id);
-    JobView { job, last_run, overdue, scheduled }
+    let last_verify = store.load_verify(&job.id);
+    JobView { job, last_run, overdue, scheduled, last_verify }
 }
 
 #[derive(Deserialize)]
@@ -225,6 +230,7 @@ async fn job_create(new: NewJob) -> Result<JobView, String> {
             versions: new.versions,
             retention: new.retention,
             changed_at: None,
+            verify: true,
         };
         runner::validate_versions(&job, &jobs)?;
 
@@ -342,6 +348,38 @@ async fn job_run_now(job_id: String) -> Result<RunStatus, String> {
         let bin = Kopia::locate().ok_or_else(kopia_not_found)?;
         let password = secrets::get(&job.id)?;
         Ok(runner::run_job(&store, &bin, &job, &password))
+    })
+    .await
+}
+
+/// Vérifie la sauvegarde d'un plan maintenant (voir `verify`).
+#[tauri::command]
+async fn job_verify(job_id: String) -> Result<VerifyStatus, String> {
+    blocking(move || {
+        let store = Store::default_location()?;
+        let job = store.find_job(&job_id)?;
+        let status = verify::verify_job(&store, &job)?;
+        // Un problème est signalé tout de suite, comme à la fin d'une exécution planifiée.
+        if !status.ok {
+            let _ = alerts::check_now(&store);
+        }
+        Ok(status)
+    })
+    .await
+}
+
+/// Active ou désactive la vérification automatique d'un plan.
+#[tauri::command]
+async fn job_set_verify(job_id: String, enabled: bool) -> Result<(), String> {
+    blocking(move || {
+        let store = Store::default_location()?;
+        let mut jobs = store.load_jobs()?;
+        let job = jobs
+            .iter_mut()
+            .find(|j| j.id == job_id)
+            .ok_or_else(|| "Plan de sauvegarde introuvable".to_string())?;
+        job.verify = enabled;
+        store.save_jobs(&jobs)
     })
     .await
 }
@@ -645,7 +683,9 @@ fn plan_infos(store: &Store) -> Result<Vec<coverage::PlanInfo>, String> {
         .into_iter()
         .map(|job| {
             let v = view(store, job, now);
-            let failed = v.last_run.as_ref().is_some_and(|r| !r.ok);
+            // Une sauvegarde dont la vérification a trouvé un défaut ne protège plus vraiment.
+            let failed = v.last_run.as_ref().is_some_and(|r| !r.ok)
+                || (v.job.verify && v.last_verify.as_ref().is_some_and(|x| !x.ok));
             coverage::PlanInfo {
                 id: v.job.id.clone(),
                 name: v.job.name.clone(),
@@ -1046,6 +1086,8 @@ pub fn run() {
             jobs_progress,
             job_delete,
             job_run_now,
+            job_verify,
+            job_set_verify,
             job_reschedule,
             job_snapshots,
             job_export,

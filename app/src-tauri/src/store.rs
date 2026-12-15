@@ -213,6 +213,10 @@ pub struct Job {
     /// fréquence).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub changed_at: Option<u64>,
+    /// Vérification automatique de la sauvegarde (voir `verify`). Absent des anciens
+    /// fichiers : activée.
+    #[serde(default = "default_true")]
+    pub verify: bool,
 }
 
 /// Résultat de la dernière exécution, et date de la dernière réussite (conservée même
@@ -225,6 +229,24 @@ pub struct RunStatus {
     pub message: String,
     #[serde(default)]
     pub last_success: Option<u64>,
+}
+
+/// Résultat de la dernière vérification d'un plan.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VerifyStatus {
+    pub at: u64,
+    pub ok: bool,
+    /// Ce qui a été contrôlé, ou ce qui ne va pas.
+    pub message: String,
+    /// Les problèmes trouvés, un par ligne (une vingtaine au plus).
+    #[serde(default)]
+    pub problems: Vec<String>,
+    /// Fichiers contrôlés en entier, sur le nombre de fichiers vérifiés.
+    #[serde(default)]
+    pub files_read: u64,
+    #[serde(default)]
+    pub files_total: u64,
 }
 
 /// Message d'alerte si le plan n'a pas de sauvegarde réussie assez récente.
@@ -444,6 +466,23 @@ impl Store {
         write_atomic(&self.status_file(id)?, &json)
     }
 
+    fn verify_file(&self, id: &str) -> Result<PathBuf, String> {
+        if !valid_id(id) {
+            return Err("Identifiant de plan invalide".to_string());
+        }
+        Ok(self.root.join("status").join(format!("{id}.verify.json")))
+    }
+
+    pub fn load_verify(&self, id: &str) -> Option<VerifyStatus> {
+        let path = self.verify_file(id).ok()?;
+        serde_json::from_str(&fs::read_to_string(path).ok()?).ok()
+    }
+
+    pub fn save_verify(&self, id: &str, status: &VerifyStatus) -> Result<(), String> {
+        let json = serde_json::to_vec_pretty(status).map_err(|e| e.to_string())?;
+        write_atomic(&self.verify_file(id)?, &json)
+    }
+
     fn progress_file(&self, id: &str) -> PathBuf {
         self.root.join("running").join(format!("{id}{PROGRESS_SUFFIX}"))
     }
@@ -495,8 +534,12 @@ impl Store {
                 }
                 Ok(Some(_lock)) => {
                     let left = fs::read(entry.path()).ok();
+                    // Une vérification coupée n'a rien à noter : la sauvegarde, elle, est
+                    // intacte et la vérification reprendra.
                     if let Some(p) = left.and_then(|b| serde_json::from_slice::<Progress>(&b).ok()) {
-                        self.record_interrupted(id, p.started_at);
+                        if !p.verifying {
+                            self.record_interrupted(id, p.started_at);
+                        }
                     }
                     let _ = fs::remove_file(entry.path());
                 }
@@ -509,6 +552,12 @@ impl Store {
     pub fn delete_status(&self, id: &str) {
         if let Ok(path) = self.status_file(id) {
             let _ = fs::remove_file(path);
+        }
+        // Le résultat d'une vérification ne vaut que pour la destination où elle a eu lieu ;
+        // sa connexion jetable, restée après un arrêt brutal, n'a plus de raison d'être.
+        if let Ok(path) = self.verify_file(id) {
+            let _ = fs::remove_file(path);
+            let _ = fs::remove_dir_all(self.root.join("running").join(format!("{id}.verify")));
         }
     }
 
@@ -564,6 +613,7 @@ mod tests {
             versions: None,
             retention: None,
             changed_at: None,
+            verify: true,
         }
     }
 

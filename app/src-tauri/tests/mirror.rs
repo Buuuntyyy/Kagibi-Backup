@@ -422,6 +422,7 @@ fn plan_status_is_recorded_like_any_other_plan() {
         versions: None,
         retention: None,
         changed_at: None,
+        verify: true,
     };
     s.init();
 
@@ -464,6 +465,7 @@ fn a_plan_never_runs_twice_at_once() {
         versions: None,
         retention: None,
         changed_at: None,
+        verify: true,
     };
     s.init();
 
@@ -501,6 +503,7 @@ fn headless_run_job_for_a_simple_plan() {
         versions: None,
         retention: None,
         changed_at: None,
+        verify: true,
     };
     store.save_jobs(&[job]).unwrap();
     s.init();
@@ -561,6 +564,7 @@ fn check_alerts_cli_end_to_end() {
         versions: None,
         retention: None,
         changed_at: None,
+        verify: true,
     };
     store.save_jobs(&[job]).unwrap();
 

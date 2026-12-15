@@ -213,6 +213,7 @@ mod tests {
             versions: None,
             retention: None,
             changed_at: None,
+            verify: true,
         };
         let occurrence = secs(6, 12, 0);
         let now = secs(7, 10, 50);
@@ -252,6 +253,7 @@ mod tests {
             versions: None,
             retention: None,
             changed_at: None,
+            verify: true,
         };
         let done = |at: u64| RunStatus { at, ok: true, message: String::new(), last_success: Some(at) };
         let morning = done(secs(7, 9, 0));

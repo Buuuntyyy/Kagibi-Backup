@@ -27,6 +27,7 @@ fn a_missed_copy_is_made_once_and_an_unplugged_one_waits() {
         versions: None,
         retention: None,
         changed_at: None,
+        verify: true,
     };
     mirror::init_destination(&dest, "a1", &sources).unwrap();
     let unplugged = root.join("disque-absent").join("copie");

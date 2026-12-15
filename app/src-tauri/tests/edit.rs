@@ -60,6 +60,7 @@ impl Setup {
             versions: None,
             retention: None,
             changed_at: None,
+            verify: true,
         };
         if kind == JobKind::Simple {
             mirror::init_destination(Path::new(&job.repo_dir), &job.id, &job.sources).unwrap();

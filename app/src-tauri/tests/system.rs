@@ -20,6 +20,7 @@ fn job(id: &str, schedule: Schedule) -> Job {
         versions: None,
         retention: None,
         changed_at: None,
+        verify: true,
     }
 }
 
@@ -98,6 +99,7 @@ fn headless_run_job_end_to_end() {
         versions: None,
         retention: None,
         changed_at: None,
+        verify: true,
     };
     store.save_jobs(&[j.clone()]).unwrap();
     secrets::set(&id, pw).unwrap();

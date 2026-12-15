@@ -9,7 +9,7 @@
 use crate::health::{DiskHealth, Verdict};
 use crate::notify;
 use crate::scheduler;
-use crate::store::{now_secs, overdue_message, Job, RunStatus, Store};
+use crate::store::{now_secs, overdue_message, Job, RunStatus, Store, VerifyStatus};
 use std::collections::BTreeMap;
 
 /// Une même alerte n'est pas renotifiée avant ce délai (un peu moins d'un jour : la
@@ -31,6 +31,8 @@ pub enum AlertKind {
     Unscheduled,
     /// Un disque annonce qu'il va lâcher.
     Disk,
+    /// La dernière vérification a trouvé une sauvegarde abîmée ou incomplète.
+    Verify,
 }
 
 impl AlertKind {
@@ -40,6 +42,7 @@ impl AlertKind {
             AlertKind::Failed => "failed",
             AlertKind::Unscheduled => "unscheduled",
             AlertKind::Disk => "disk",
+            AlertKind::Verify => "verify",
         }
     }
 }
@@ -107,6 +110,23 @@ pub fn evaluate(
     alerts
 }
 
+/// Une alerte par plan dont la dernière vérification a trouvé un problème. Un plan dont la
+/// vérification est désactivée n'en a pas : son ancien résultat ne compte plus.
+pub fn verify_alerts(jobs: &[Job], verified: &dyn Fn(&str) -> Option<VerifyStatus>) -> Vec<Alert> {
+    jobs.iter()
+        .filter(|j| j.verify && j.schedule.is_automatic())
+        .filter_map(|j| {
+            let v = verified(&j.id).filter(|v| !v.ok)?;
+            Some(Alert {
+                job_id: j.id.clone(),
+                job_name: j.name.clone(),
+                kind: AlertKind::Verify,
+                message: format!("la vérification a trouvé un problème. {}", v.message),
+            })
+        })
+        .collect()
+}
+
 /// Une alerte par disque à remplacer. Un disque seulement « à surveiller » se voit dans
 /// l'application, sans notification chaque jour.
 pub fn disk_alerts(disks: &[DiskHealth]) -> Vec<Alert> {
@@ -159,6 +179,7 @@ fn check_with(
 ) -> Result<CheckReport, String> {
     let jobs = store.load_jobs()?;
     let mut alerts = evaluate(&jobs, &|id| store.load_status(id), scheduled, now);
+    alerts.extend(verify_alerts(&jobs, &|id| store.load_verify(id)));
     alerts.extend(others);
     let log = store.load_alert_log();
     let mut report = CheckReport { active: alerts.len(), ..Default::default() };
@@ -281,6 +302,7 @@ mod tests {
             versions: None,
             retention: None,
             changed_at: None,
+            verify: true,
         }
     }
 

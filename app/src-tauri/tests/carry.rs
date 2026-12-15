@@ -40,6 +40,7 @@ impl Root {
             versions: None,
             retention: None,
             changed_at: None,
+            verify: true,
         }
     }
 }

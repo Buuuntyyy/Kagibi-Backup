@@ -283,7 +283,7 @@ pub struct GlobalPolicy {
     pub compressor: String,
 }
 
-const WRONG_PASSWORD: &str = "Mot de passe incorrect.";
+pub(crate) const WRONG_PASSWORD: &str = "Mot de passe incorrect.";
 
 /// Refus d'un plan à un endroit qui porte déjà un dépôt d'un autre mot de passe. L'assistant
 /// reconnaît ce début de phrase pour redemander le mot de passe (`Wizard.tsx`).
@@ -873,5 +873,116 @@ impl Kopia {
     ) -> Result<(), String> {
         let dst = target.to_string_lossy();
         self.run(password, &["restore", snapshot_id, &dst]).map(|_| ())
+    }
+}
+
+/// Résultat d'une vérification de dépôt.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct VerifyReport {
+    /// Un message par problème trouvé (au plus `VERIFY_MAX_ERRORS`).
+    pub errors: Vec<String>,
+    /// Fichiers relus en entier, sur le nombre de fichiers des versions vérifiées.
+    pub files_read: u64,
+    pub files_total: u64,
+    pub bytes_read: u64,
+}
+
+/// Kopia s'arrête après ce nombre de problèmes : le reste n'apprend rien de plus.
+const VERIFY_MAX_ERRORS: u32 = 20;
+
+/// Lit la réponse JSON de `snapshot verify`.
+fn parse_verify(stdout: &str) -> Option<VerifyReport> {
+    let value: serde_json::Value = stdout
+        .lines()
+        .rev()
+        .filter(|l| l.trim_start().starts_with('{'))
+        .find_map(|l| serde_json::from_str::<serde_json::Value>(l).ok().filter(|v| v.get("stats").is_some()))?;
+    let stats = &value["stats"];
+    let number = |key: &str| stats[key].as_u64().unwrap_or(0);
+    Some(VerifyReport {
+        errors: value["errorStrings"]
+            .as_array()
+            .map(|a| a.iter().filter_map(|e| e.as_str().map(str::to_string)).collect())
+            .unwrap_or_default(),
+        files_read: number("readFileCount"),
+        files_total: number("expectedTotalFileCount"),
+        bytes_read: number("readBytes"),
+    })
+}
+
+impl Kopia {
+    /// Vérifie les dernières versions des dossiers `sources` : la structure du dépôt
+    /// (tout ce que les versions annoncent existe), puis `percent` % des fichiers, pris au
+    /// hasard, relus en entier et comparés à leur empreinte.
+    ///
+    /// Kopia garde un cache des données qu'il a écrites ou lues : sans précaution, la
+    /// relecture se ferait dans ce cache et non sur le disque (constaté : un dépôt abîmé
+    /// à la main passait la vérification). Elle se fait donc par une connexion jetable,
+    /// avec un cache vide, dans `work`, effacé ensuite.
+    pub fn verify_fresh(
+        binary: &Path,
+        repo_dir: &Path,
+        password: &str,
+        sources: &[String],
+        percent: u32,
+        work: &Path,
+    ) -> Result<VerifyReport, String> {
+        let _ = std::fs::remove_dir_all(work);
+        std::fs::create_dir_all(work)
+            .map_err(|e| format!("Impossible de créer {} : {e}", work.display()))?;
+        let result = Self::verify_in(binary, repo_dir, password, sources, percent, work);
+        let _ = std::fs::remove_dir_all(work);
+        result
+    }
+
+    fn verify_in(
+        binary: &Path,
+        repo_dir: &Path,
+        password: &str,
+        sources: &[String],
+        percent: u32,
+        work: &Path,
+    ) -> Result<VerifyReport, String> {
+        let kopia = Kopia::new(binary, work.join("verify.config"));
+        let dir = repo_dir.to_string_lossy();
+        let cache = work.join("cache").to_string_lossy().into_owned();
+        let mut connect = repository_args("connect", &dir).to_vec();
+        connect.extend(["--cache-directory", cache.as_str()]);
+        kopia.run(password, &connect)?;
+
+        let percent = format!("--verify-files-percent={percent}");
+        let max = format!("--max-errors={VERIFY_MAX_ERRORS}");
+        let sources: Vec<String> = sources.iter().map(|s| format!("--sources={s}")).collect();
+        let mut args = vec!["snapshot", "verify", "--json", percent.as_str(), max.as_str()];
+        args.extend(sources.iter().map(String::as_str));
+        let output = kopia.command(password, &args).output().map_err(launch_error)?;
+        // Des problèmes trouvés font sortir Kopia en erreur, mais avec leur liste : c'est
+        // une réponse, pas un échec. Sans liste (mot de passe refusé, dépôt illisible…),
+        // c'est un échec.
+        match parse_verify(&String::from_utf8_lossy(&output.stdout)) {
+            Some(report) => Ok(report),
+            None => Err(failure(output.status, &String::from_utf8_lossy(&output.stderr))),
+        }
+    }
+}
+
+#[cfg(test)]
+mod verify_tests {
+    use super::*;
+
+    #[test]
+    fn reads_the_verification_answer() {
+        let good = concat!(
+            "{\"processedObjectCount\":0,\"processedBytes\":0}\n",
+            "{\"stats\":{\"processedObjectCount\":3,\"readFileCount\":2,\"readBytes\":300006,",
+            "\"expectedTotalFileCount\":4},\"errorCount\":0}\n"
+        );
+        let report = parse_verify(good).unwrap();
+        assert_eq!((report.files_read, report.files_total, report.bytes_read), (2, 4, 300006));
+        assert!(report.errors.is_empty());
+
+        let bad = "{\"stats\":{\"readFileCount\":0},\"errorCount\":1,\"errorStrings\":[\"missing blob\"]}";
+        assert_eq!(parse_verify(bad).unwrap().errors, vec!["missing blob".to_string()]);
+        assert!(parse_verify("not json").is_none());
     }
 }

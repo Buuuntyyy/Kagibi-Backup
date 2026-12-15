@@ -149,6 +149,7 @@ fn the_counter_exists_only_while_the_plan_runs() {
         versions: None,
         retention: None,
         changed_at: None,
+        verify: true,
     };
     mirror::init_destination(Path::new(&job.repo_dir), &job.id, &job.sources).unwrap();
     assert!(run_job(&store, Path::new(""), &job, "").ok);
@@ -183,6 +184,7 @@ fn the_counter_can_be_turned_off() {
         versions: None,
         retention: None,
         changed_at: None,
+        verify: true,
     };
     mirror::init_destination(Path::new(&job.repo_dir), &job.id, &job.sources).unwrap();
     let status = run_job(&store, Path::new(""), &job, "");

@@ -315,6 +315,17 @@ pub fn run_stored(store: &Store, job: &Job) -> RunStatus {
     }
 }
 
+/// Vérifie la sauvegarde si c'est le moment (une fois par semaine). Ici et non dans la tâche
+/// de surveillance : celle-ci s'arrête après dix minutes, une vérification peut être longue.
+fn verify_after(store: &Store, job: &Job) {
+    if let Some(v) = crate::verify::verify_if_due(store, job) {
+        println!("Vérification : {}", v.message);
+        if !v.ok {
+            let _ = crate::alerts::check_now(store);
+        }
+    }
+}
+
 /// Point d'entrée de `app --run-job <id>` (sans fenêtre). Code de sortie : 0 succès,
 /// 1 échec de la sauvegarde, 2 plan introuvable.
 pub fn run_job_cli(job_id: &str) -> i32 {
@@ -336,12 +347,16 @@ pub fn run_job_cli(job_id: &str) -> i32 {
     let previous = store.load_status(&job.id);
     if crate::catchup::already_done_today(&job, previous.as_ref(), &chrono::Local::now()) {
         println!("La sauvegarde du jour est déjà faite.");
+        verify_after(&store, &job);
         return 0;
     }
     let status = run_stored(&store, &job);
     // Un échec doit se savoir tout de suite, pas à la prochaine ouverture de la fenêtre.
     let _ = crate::alerts::check_now(&store);
     println!("{}", status.message);
+    if status.ok {
+        verify_after(&store, &job);
+    }
     if status.ok { 0 } else { 1 }
 }
 

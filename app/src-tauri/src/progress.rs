@@ -25,6 +25,10 @@ pub struct Progress {
     pub files_total: u64,
     pub bytes_done: u64,
     pub bytes_total: u64,
+    /// Vérification de la sauvegarde, et non sauvegarde : aucun compteur, et un arrêt
+    /// brutal ne la note pas comme un échec de la sauvegarde.
+    #[serde(default)]
+    pub verifying: bool,
 }
 
 /// Tient le compteur d'une exécution. Écrire est un confort : un échec est ignoré.
@@ -45,6 +49,14 @@ impl Tracker {
             counting: detailed,
             ..Progress::default()
         };
+        let mut tracker = Tracker { path, state, written: Instant::now() };
+        tracker.write();
+        tracker
+    }
+
+    /// Suivi d'une vérification : le fichier est écrit une fois, sans compteur.
+    pub fn verifying(path: Option<PathBuf>) -> Self {
+        let state = Progress { started_at: now_secs(), verifying: true, ..Progress::default() };
         let mut tracker = Tracker { path, state, written: Instant::now() };
         tracker.write();
         tracker

@@ -387,6 +387,21 @@ fn marked_names(dest: &Path, job_id: &str, sources: &[String]) -> Result<Vec<Str
         .collect()
 }
 
+/// Chaque dossier source avec son dossier dans la copie en cours (qui peut ne pas exister).
+pub fn current_pairs(dest: &Path, job_id: &str, sources: &[String]) -> Result<Vec<(PathBuf, PathBuf)>, String> {
+    let names = marked_names(dest, job_id, sources)?;
+    let marker = read_marker(dest, job_id).ok_or_else(wrong_destination)?;
+    let base = if marker.versioned {
+        match list_versions(dest, job_id)?.first() {
+            Some(latest) => PathBuf::from(&latest.path),
+            None => return Ok(Vec::new()),
+        }
+    } else {
+        dest.to_path_buf()
+    };
+    Ok(sources.iter().zip(names).map(|(s, n)| (PathBuf::from(s), base.join(n))).collect())
+}
+
 /// Ce que la copie contient aujourd'hui : un dossier par source, à la racine, ou dans la
 /// dernière version si elle en garde. Seuls ceux qui existent.
 pub fn current_folders(dest: &Path, job_id: &str, sources: &[String]) -> Result<Vec<PathBuf>, String> {
@@ -453,7 +468,7 @@ fn is_cloud_only(_: &Metadata) -> bool {
     false
 }
 
-fn unchanged(src: &Metadata, dst: &Metadata) -> bool {
+pub(crate) fn unchanged(src: &Metadata, dst: &Metadata) -> bool {
     if src.len() != dst.len() {
         return false;
     }
@@ -800,6 +815,16 @@ pub fn scan_backed_up(path: &Path) -> Scan {
 
 fn scan_filtered(path: &Path, skip_excluded: bool) -> Scan {
     let mut total = Scan::default();
+    for_each_file(path, skip_excluded, &mut |_, m| {
+        total.files += 1;
+        total.bytes += m.len();
+    });
+    total
+}
+
+/// Parcourt les fichiers de `path` (liens et fichiers seulement dans le nuage laissés de
+/// côté), avec, si `skip_excluded`, les mêmes exclusions que la sauvegarde.
+pub fn for_each_file(path: &Path, skip_excluded: bool, visit: &mut dyn FnMut(&Path, &Metadata)) {
     let mut stack = vec![path.to_path_buf()];
     while let Some(dir) = stack.pop() {
         let Ok(rd) = fs::read_dir(&dir) else { continue };
@@ -823,12 +848,10 @@ fn scan_filtered(path: &Path, skip_excluded: bool) -> Scan {
             } else if ft.is_file() {
                 if let Ok(m) = entry.metadata() {
                     if !is_cloud_only(&m) {
-                        total.files += 1;
-                        total.bytes += m.len();
+                        visit(&entry.path(), &m);
                     }
                 }
             }
         }
     }
-    total
 }
